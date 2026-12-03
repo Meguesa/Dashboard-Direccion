@@ -80,14 +80,13 @@ jobs:
           from pathlib import Path
           import re
           previo=Path('antes/index.php').read_text(encoding='utf-8')
-          patron=r'(src\\s*=\\s*["\\x27])servicios-capillas-directos-20261203-v1\\.js\\?v=[^"\\x27]+(["\\x27])'
-          # Validar unicamente la referencia al JS de conciliacion, sin tocar app/graph.
-          nuevo,cuenta=re.subn(patron,
-              lambda m:m.group(1)+'servicios-capillas-directos-20261203-v2.js?v=20261203-capillas-contador-v2'+m.group(2),
-              previo,flags=re.I)
-          if cuenta!=1: raise RuntimeError('Se esperaba una referencia unica a v1; encontradas '+str(cuenta))
-          if nuevo.count('servicios-capillas-directos-20261203-v2.js')!=1:
-              raise RuntimeError('Referencia nueva duplicada')
+          antiguo='servicios-capillas-directos-20261203-v1.js?v=20261203-capillas-directas-v1'
+          nuevo_archivo='servicios-capillas-directos-20261203-v2.js?v=20261203-capillas-contador-v2'
+          if previo.count(antiguo)!=1:
+              raise RuntimeError('Index no coincide con version v1 conocida; no publicar')
+          nuevo=previo.replace(antiguo,nuevo_archivo,1)
+          if nuevo.count(nuevo_archivo)!=1:
+              raise RuntimeError('Nueva referencia JS duplicada')
           Path('release/index.php').write_text(nuevo,encoding='utf-8')
           PY
           node --check release/servicios-capillas-directos-20261203-v2.js
