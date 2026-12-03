@@ -1769,7 +1769,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   <script src="config.js?v=20261105-egresos-1"></script>
   <script src="auth.js?v=20260804-3"></script>
   <script src="egresos-excel.js?v=20261105-egresos-1"></script>
-<script src="ingresos-historico.js?v=20261105-5"></script>\n<script src="graph.js?v=20261105-egresos-1"></script>
+<script src="ingresos-historico.js?v=20261105-5"></script>\n<script src="servicios-capillas-directos.js?v=20261203-1"></script>
+<script src="graph.js?v=20261105-egresos-1"></script>
 
   <script
     id="dashboardAppScript"
