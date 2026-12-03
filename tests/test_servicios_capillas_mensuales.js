@@ -79,3 +79,33 @@ assert.ok(repoGraph.includes("serviciosCapillasMensuales: agendaCapillasOperacio
 assert.ok(repoApp.includes("window.JJPCapillasDirecto.fusionar"));
 assert.ok(repoApp.includes("capillasConfiables ? formatoNumero(totalCapillas) :"));
 console.log("PASS: total 5 = 3 iniciados + 2 programados (4 UI, 1 Previsión); sin fecha también cuenta; histórico y Parque intactos");
+
+// UI: no mostrar el resumen cuando los datos son válidos, ni dejar un hueco.
+let avisoCapillas = null;
+c.document.getElementById = id => id === "estadoConciliacionCapillas" ? avisoCapillas : null;
+c.document.querySelector = selector => ({
+  insertAdjacentElement(pos, el) { avisoCapillas = el; }
+});
+c.document.createElement = () => ({
+  style: {}, setAttribute() {},
+  remove() { avisoCapillas = null; }
+});
+const estado = { datos: {
+  serviciosCapillasDirectosVerificados: true,
+  servicios: mix.servicios,
+  serviciosCapillasError: ""
+}};
+api.mostrarEstado(estado,["2026-12"]);
+assert.equal(avisoCapillas,null,"sin aviso informativo cuando la fuente esta validada");
+estado.datos.serviciosCapillasDirectosVerificados=false;
+estado.datos.serviciosCapillasError="Error de conexión de prueba";
+api.mostrarEstado(estado,["2026-12"]);
+assert.match(avisoCapillas.textContent,/ADVERTENCIA/);
+assert.match(avisoCapillas.textContent,/Error de conexión de prueba/);
+estado.datos.serviciosCapillasDirectosVerificados=true;
+api.mostrarEstado(estado,["2026-12"]);
+assert.equal(avisoCapillas,null,"retirar la advertencia y su contenedor al recuperar la lectura");
+estado.datos.serviciosCapillasDirectosVerificados=false;
+api.mostrarEstado(estado,["2026-11"]);
+assert.equal(avisoCapillas,null,"no agregar avisos a periodos históricos");
+console.log("PASS: aviso informativo oculto, advertencia de error conservada y sin espacio residual.");
