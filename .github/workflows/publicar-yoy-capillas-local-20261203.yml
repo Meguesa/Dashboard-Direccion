@@ -1,0 +1,160 @@
+name: Publicar comparativo Capillas con corte local
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/publicar-yoy-capillas-local-20261203.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar comparativo y mantener intactas las finanzas
+        env:
+          CAPILLAS_YOY_BASE: 1da762973c20b730077daeeb0e3de7922b371220
+          TZ: UTC
+        run: |
+          set -euo pipefail
+          node tests/test_comparativo_capillas_hora_local.js
+          node tests/test_servicios_capillas_mensuales.js
+          TZ=America/Monterrey node tests/test_comparativo_capillas_hora_local.js
+      - name: Instalar cliente FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Descargar los archivos realmente vigentes
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${FTP_SERVER:-}" && test -n "${FTP_USERNAME:-}" && test -n "${FTP_PASSWORD:-}"
+          mkdir -p antes
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get dashboard-yoy-comparison.js -o antes/dashboard-yoy-comparison.js;
+            get index.php -o antes/index.php;
+            get auth.js -o antes/auth.js;
+            bye;
+          "
+          for f in dashboard-yoy-comparison.js index.php auth.js; do test -s "antes/$f"; done
+      - name: Aplicar solo las dos funciones del comparativo Capillas
+        run: |
+          set -euo pipefail
+          python3 tools/patch_live_yoy_capillas.py antes release
+          node --check release/dashboard-yoy-comparison-capillas-20261203-v1.js
+          php -l release/index.php
+          sha256sum release/* > release.sha256
+      - name: Guardar respaldo y huellas antes de publicar
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-yoy-capillas-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes/dashboard-yoy-comparison.js
+            antes/index.php
+            release.sha256
+      - name: Subir solo comparativo versionado y verificar sus bytes
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p verificado
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/dashboard-yoy-comparison-capillas-20261203-v1.js -o dashboard-yoy-comparison-capillas-20261203-v1.js;
+            get dashboard-yoy-comparison-capillas-20261203-v1.js -o verificado/dashboard-yoy-comparison-capillas-20261203-v1.js;
+            get index.php -o verificado/index-previo.php;
+            get auth.js -o verificado/auth-previo.js;
+            get dashboard-yoy-comparison.js -o verificado/yoy-previo.js;
+            bye;
+          "
+          cmp -s release/dashboard-yoy-comparison-capillas-20261203-v1.js verificado/dashboard-yoy-comparison-capillas-20261203-v1.js
+          cmp -s antes/index.php verificado/index-previo.php
+          cmp -s antes/auth.js verificado/auth-previo.js
+          cmp -s antes/dashboard-yoy-comparison.js verificado/yoy-previo.js
+          echo "Nuevo JS coincide; index, auth y comparativo original no cambiaron."
+      - name: Activar la nueva referencia al final
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o verificado/index-justo-antes.php;
+            bye;
+          "
+          cmp -s antes/index.php verificado/index-justo-antes.php || { echo "::error::Index cambiado; cancelar."; exit 1; }
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/index.php -o index-yoy-capillas-${{ github.run_id }}.tmp;
+            mv index-yoy-capillas-${{ github.run_id }}.tmp index.php;
+            get index.php -o verificado/index-nuevo.php;
+            bye;
+          "
+          cmp -s release/index.php verificado/index-nuevo.php
+          echo "Index activado y verificado; auth, app, graph, CSS y archivos originales preservados."
+      - name: Verificar disponibilidad del portal
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -L --max-redirs 3 --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/)"
+          echo "Dashboard HTTP $code"
+          case "$code" in 000|404|500|502|503) exit 1;; esac
+          echo '### Comparativo Capillas publicado' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Corte incluye hoy en Monterrey. Solo Previsión y Uso Inmediato. Cálculos financieros intactos.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Pendiente verificación visual de sesión autenticada.' >> "$GITHUB_STEP_SUMMARY"
