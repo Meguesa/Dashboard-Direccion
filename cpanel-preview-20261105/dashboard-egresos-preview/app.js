@@ -1351,6 +1351,10 @@ function renderDashboard() {
   const totalCapillasPrevision = contarServiciosCapillasPorTipoContrato(mes, "PREVISION");
   const totalParque = contarServiciosPorOrigen(mes, "PARQUE");
   const totalServicios = totalCapillas + totalParque;
+  const incluyeCapillasRecientes = mes.some(m => String(m) >= "2026-12");
+  const capillasConfiables = !incluyeCapillasRecientes ||
+    state.datos.serviciosCapillasDirectosVerificados === true;
+  const totalCapillasVisible = capillasConfiables ? formatoNumero(totalCapillas) : "—";
 
   
   const registrosIngresos = contarRegistrosIngresos(mes);
@@ -1376,7 +1380,7 @@ function renderDashboard() {
   setText("kpiFlujo", formatoMoneda(flujoNeto));
   setText("kpiVentas", formatoMoneda(totalVentas));
   setText("kpiMarketingVentas", formatoMoneda(totalMarketingVentasGeneradas));
-  setText("kpiServiciosCapillas", formatoNumero(totalCapillas));
+  setText("kpiServiciosCapillas", totalCapillasVisible);
   setText("kpiServiciosParque", formatoNumero(totalParque));
 
   setText("pageMarketingLeadsGenerados", formatoNumero(marketingLeadsGenerados));
@@ -1432,18 +1436,18 @@ function renderDashboard() {
     formatoMoneda(ticketsPromedioVentas.servicios.ticketPromedio)
   );
   
-  setText("pageServiciosTotal", formatoNumero(totalServicios));
-  setText("pageServiciosCapillasTotal", formatoNumero(totalCapillas));
-  setText("pageServiciosCapillasUsoInmediato", formatoNumero(totalCapillasUsoInmediato));
-  setText("pageServiciosCapillasPrevision", formatoNumero(totalCapillasPrevision));
+  setText("pageServiciosTotal", capillasConfiables ? formatoNumero(totalServicios) : "—");
+  setText("pageServiciosCapillasTotal", totalCapillasVisible);
+  setText("pageServiciosCapillasUsoInmediato", capillasConfiables ? formatoNumero(totalCapillasUsoInmediato) : "—");
+  setText("pageServiciosCapillasPrevision", capillasConfiables ? formatoNumero(totalCapillasPrevision) : "—");
   setText("pageServiciosParqueTotal", formatoNumero(totalParque));
 
   
   aplicarClaseFlujo("kpiFlujo", flujoNeto);
 
-  setText("capillasTotal", formatoNumero(totalCapillas));
+  setText("capillasTotal", totalCapillasVisible);
   setText("parqueTotal", formatoNumero(totalParque));
-  setText("serviciosTotal", formatoNumero(totalServicios));
+  setText("serviciosTotal", capillasConfiables ? formatoNumero(totalServicios) : "—");
 
   setText("lastUpdate", obtenerFechaHoraActual());
 
