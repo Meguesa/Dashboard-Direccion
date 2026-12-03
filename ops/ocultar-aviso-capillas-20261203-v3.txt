@@ -1,0 +1,4 @@
+PUBLICACION AUTORIZADA 2026-12-03
+Ocultar resumen informativo en Servicios Capillas cuando los datos son correctos. Conservar advertencia ante datos sin validar.
+No modificar conteo, clasificaciones, comparativos, fuentes ni otros módulos.
+Respaldar archivo previo y activar la nueva referencia al final.
