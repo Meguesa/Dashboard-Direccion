@@ -1,0 +1,4 @@
+PUBLICACION AUTORIZADA 2026-12-03
+Comparativo Capillas: corte inclusivo de hoy, fechas locales America/Monterrey y servicios registrados/programados dentro del corte.
+Mantener exactamente Prevision y Uso Inmediato. Sin tarjeta adicional.
+Conservar comparativas financieras, auth, graph, app y estilos existentes. Publicar JS versionado y activar index al final tras respaldo y comprobaciones.
