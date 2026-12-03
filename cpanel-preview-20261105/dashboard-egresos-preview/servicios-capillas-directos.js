@@ -145,9 +145,19 @@
     };
   }
   function mostrarEstado(state, periodo) {
+    const meses = Array.isArray(periodo) ? periodo : [periodo];
+    const modernos = meses.filter(x => String(x) >= CORTE);
+    let mensaje = document.getElementById("estadoConciliacionCapillas");
+
+    // El resumen informativo no se muestra en el funcionamiento normal.
+    // Solo conservar la advertencia cuando los datos recientes no estén validados.
+    if (!modernos.length || state.datos.serviciosCapillasDirectosVerificados === true) {
+      mensaje?.remove();
+      return;
+    }
+
     const raiz = document.querySelector("#pageServiciosCapillas .page-header");
     if (!raiz) return;
-    let mensaje = document.getElementById("estadoConciliacionCapillas");
     if (!mensaje) {
       mensaje = document.createElement("div");
       mensaje.id = "estadoConciliacionCapillas";
@@ -155,41 +165,8 @@
       mensaje.style.cssText = "padding:10px 14px;margin:10px 0 16px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:13px;line-height:1.5";
       raiz.insertAdjacentElement("afterend", mensaje);
     }
-    const meses = Array.isArray(periodo) ? periodo : [periodo];
-    const modernos = meses.filter(x => String(x) >= CORTE);
-    const antiguos = meses.filter(x => String(x) < CORTE);
-    if (!modernos.length) {
-      mensaje.textContent = "Fuente histórica: BI_Servicios. Los meses anteriores a diciembre de 2026 aún requieren conciliación con Operaciones.";
-      return;
-    }
-    if (!state.datos.serviciosCapillasDirectosVerificados) {
-      mensaje.textContent = "ADVERTENCIA: la lectura de Eventos Capillas no se pudo validar. Los totales recientes no están conciliados; no utilizarlos para informes hasta actualizar. " +
-        String(state.datos.serviciosCapillasError || "");
-      return;
-    }
-    const p = state.datos.serviciosCapillasProgramados || [];
-    const q = state.datos.serviciosCapillasPendientes || [];
-    const registrados = (state.datos.servicios || []).filter(x =>
-      x.fuente === "Eventos Capillas" && modernos.includes(x.mes));
-    const iniciados = registrados.filter(x =>
-      x.estadoDirectoMensual === "iniciado" || x.estadoDirectoMensual === "concluido"
-    );
-    const previstos = p.filter(x => modernos.includes(x.mes));
-    const sinHorario = q.filter(x => modernos.includes(x.mes));
-    const ultima = state.datos.serviciosCapillasDirectosActualizados
-      ? new Date(state.datos.serviciosCapillasDirectosActualizados).toLocaleString("es-MX", {timeZone:TZ})
-      : "sin fecha";
-    mensaje.textContent = "Eventos Capillas (Operaciones) · Total registrado para el periodo: " + registrados.length +
-      " · Iniciados: " + iniciados.length +
-      " · Programados: " + previstos.length +
-      " · Sin inicio/crematorio confirmado: " + sinHorario.length +
-      " · Velaciones finalizadas: " + iniciados.filter(x => {
-        const fin = fecha(x.fechaFin);
-        return fin && fin <= new Date();
-      }).length +
-      " · Última validación: " + ultima +
-      (antiguos.length ? " · Meses anteriores: BI_Servicios (sin nueva conciliación)." : "") +
-      ". El total incluye los servicios programados aunque aún no comiencen; se agrupan por mes previsto de servicio.";
+    mensaje.textContent = "ADVERTENCIA: la lectura de Eventos Capillas no se pudo validar. Los totales recientes no están conciliados; no utilizarlos para informes hasta actualizar. " +
+      String(state.datos.serviciosCapillasError || "");
   }
   window.JJPCapillasDirecto = {
     CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado
