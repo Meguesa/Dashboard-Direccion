@@ -58,7 +58,8 @@
     const mes = mesLocal(efectiva);
     if (!efectiva || mes < CORTE) return null;
     const pendienteFecha = !inicio;
-    const estado = pendienteFecha ? "sin_fecha" : inicio > ahora ? "programado" : "iniciado";
+    const estado = pendienteFecha ? "sin_fecha" : inicio > ahora ? "programado"
+      : (!sinVelacion && finVelacion && finVelacion <= ahora ? "concluido" : "iniciado");
     const ubicacion = sinVelacion ? "CREMATORIO" : String(c.field_39 || "").trim();
     return {
       id: "operaciones-capillas-" + item.id,
@@ -90,7 +91,7 @@
   }
   function separar(servicios = [], ahora = new Date()) {
     const vistos = new Set();
-    const iniciados = [], programados = [], pendientes = [];
+    const iniciados = [], programados = [], pendientes = [], concluidos = [];
     for (const item of servicios) {
       if (!item || item.mes < CORTE) continue;
       const identificador = clave(item.referenciaContrato)
@@ -99,14 +100,19 @@
       if (vistos.has(identificador)) continue;
       vistos.add(identificador);
       const f = fecha(item.fechaServicio);
+      const fin = fecha(item.fechaFin);
       const estado = item.sinFechaConfirmada || !f ? "sin_fecha"
-        : f > ahora ? "programado" : "iniciado";
+        : f > ahora ? "programado"
+        : (fin && fin <= ahora ? "concluido" : "iniciado");
       const row = { ...item, estadoDirectoMensual: estado };
-      if (estado === "iniciado") iniciados.push(row);
+      if (estado === "iniciado" || estado === "concluido") {
+        iniciados.push(row);
+        if (estado === "concluido") concluidos.push(row);
+      }
       else if (estado === "programado") programados.push(row);
       else pendientes.push(row);
     }
-    return { iniciados, programados, pendientes };
+    return { iniciados, programados, pendientes, concluidos };
   }
   function fusionar(bi = [], operativos = [], ahora = new Date()) {
     const sep = separar(operativos, ahora);
@@ -123,6 +129,7 @@
       servicios: historico.concat(sep.iniciados),
       programados: sep.programados,
       pendientes: sep.pendientes,
+      concluidos: sep.concluidos,
       ausentesEnBI,
       leidos: operativos.length,
       iniciados: sep.iniciados.length
@@ -161,6 +168,10 @@
       ? new Date(state.datos.serviciosCapillasDirectosActualizados).toLocaleString("es-MX", {timeZone:TZ})
       : "sin fecha";
     mensaje.textContent = "Eventos Capillas (Operaciones) · Servicios iniciados: " + vigentes.length +
+      " · Velaciones finalizadas: " + vigentes.filter(x => {
+        const fin = fecha(x.fechaFin);
+        return fin && fin <= new Date();
+      }).length +
       " · Programados: " + previstos.length +
       " · Sin inicio/crematorio confirmado: " + sinHorario.length +
       " · Última validación: " + ultima +
