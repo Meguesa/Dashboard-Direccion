@@ -1,0 +1,5 @@
+PUBLICACION AUTORIZADA: 2026-12-03.
+Servicios Capillas: contador total incluye registros programados y servicios sin hora de inicio, no solo servicios iniciados.
+Ejemplo del corte: cinco totales, tres iniciados y dos programados; cuatro Uso Inmediato y uno Prevision.
+No tocar BI_Servicios historico, Parque, Ingresos, Egresos, Ventas ni calendario diario.
+Publicacion versionada: JS nuevo con validacion de contenido y respaldo, index al final.
