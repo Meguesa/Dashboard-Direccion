@@ -338,6 +338,8 @@ async function cargarDatosSharePoint(opciones = {}) {
       servicios,
       agendaCapillasOperaciones: agendaCapillasOperaciones.servicios,
       agendaCapillasError: agendaCapillasOperaciones.error,
+      serviciosCapillasMensuales: agendaCapillasOperaciones.serviciosMensuales,
+      serviciosCapillasMensualesError: agendaCapillasOperaciones.error,
       marketing,
       marketingMedios,
       marketingRedes,
@@ -1524,6 +1526,7 @@ async function obtenerAgendaCapillasOperacionesSeguro() {
   const inicioDia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
   const finDia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
   const servicios = [];
+  const serviciosMensuales = [];
 
   const fechaValida = (valor) => {
     if (!valor) return null;
@@ -1545,6 +1548,10 @@ async function obtenerAgendaCapillasOperacionesSeguro() {
 
       for (const item of (respuesta.value || [])) {
         const campos = item.fields || {};
+        if (window.JJPCapillasDirecto) {
+          const mensual = window.JJPCapillasDirecto.transformar(item, hoy);
+          if (mensual) serviciosMensuales.push(mensual);
+        }
         if (campos.ModoPrueba === true || String(campos.ModoPrueba).toLowerCase() === "true") continue;
 
         const tipo = String(campos.field_32 || "").trim();
@@ -1611,9 +1618,9 @@ async function obtenerAgendaCapillasOperacionesSeguro() {
     }
 
     console.info("Agenda Capillas desde Operaciones:", servicios.length, "servicio(s) vigentes o registrados hoy.");
-    return { servicios, error: "" };
+    return { servicios, serviciosMensuales, error: "" };
   } catch (error) {
     console.warn("No se pudo validar la agenda de Operaciones:", error);
-    return { servicios: [], error: "No se pudo consultar Eventos Capillas." };
+    return { servicios: [], serviciosMensuales: [], error: "No se pudo consultar Eventos Capillas." };
   }
 }
