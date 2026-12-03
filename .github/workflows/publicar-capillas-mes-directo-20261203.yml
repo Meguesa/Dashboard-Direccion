@@ -1,0 +1,173 @@
+name: Publicar Servicios Capillas mensuales desde Operaciones
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/publicar-capillas-mes-directo-20261203.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Clonar version completa
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Probar reconciliacion y referencias locales sin desplegar
+        shell: bash
+        env:
+          TZ: America/Monterrey
+        run: |
+          set -euo pipefail
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+          python3 -m py_compile tools/patch_live_capillas_mensual.py
+          git cat-file -e 69f09ccb08d96db7be00ac8e0bf38936b65db163^{commit}
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Descargar archivos exactos de produccion
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${FTP_SERVER:-}" && test -n "${FTP_USERNAME:-}" && test -n "${FTP_PASSWORD:-}"
+          mkdir -p originales
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get graph-agenda-especiales-20261126-v2.js -o originales/graph-agenda-especiales-20261126-v2.js;
+            get app-agenda-especiales-20261126-v2.js -o originales/app-agenda-especiales-20261126-v2.js;
+            get index.php -o originales/index.php;
+            bye;
+          "
+          test -s originales/index.php
+          test -s originales/graph-agenda-especiales-20261126-v2.js
+          test -s originales/app-agenda-especiales-20261126-v2.js
+          sha256sum originales/* > originales.sha256
+      - name: Generar parche quirurgico sobre archivos reales
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/patch_live_capillas_mensual.py originales release
+          cd release
+          sha256sum -c manifest.sha256
+          for f in app-servicios-capillas-mensual-20261203-v1.js graph-servicios-capillas-mensual-20261203-v1.js servicios-capillas-directos-20261203-v1.js; do node --check "$f"; done
+          php -l index.php
+          grep -q 'servicios-capillas-directos-20261203-v1.js' index.php
+      - name: Guardar respaldo privado antes de publicar
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-capillas-mensual-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            originales/
+            originales.sha256
+            release/manifest.sha256
+      - name: Subir y verificar tres JS con nombre nuevo sin tocar version anterior
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p comprobados
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/graph-servicios-capillas-mensual-20261203-v1.js -o graph-servicios-capillas-mensual-20261203-v1.js;
+            put release/app-servicios-capillas-mensual-20261203-v1.js -o app-servicios-capillas-mensual-20261203-v1.js;
+            put release/servicios-capillas-directos-20261203-v1.js -o servicios-capillas-directos-20261203-v1.js;
+            get graph-servicios-capillas-mensual-20261203-v1.js -o comprobados/graph-servicios-capillas-mensual-20261203-v1.js;
+            get app-servicios-capillas-mensual-20261203-v1.js -o comprobados/app-servicios-capillas-mensual-20261203-v1.js;
+            get servicios-capillas-directos-20261203-v1.js -o comprobados/servicios-capillas-directos-20261203-v1.js;
+            bye;
+          "
+          for f in graph-servicios-capillas-mensual-20261203-v1.js app-servicios-capillas-mensual-20261203-v1.js servicios-capillas-directos-20261203-v1.js; do
+            cmp -s "release/$f" "comprobados/$f" || { echo "::error::Archivo remoto diferente: $f. Index productivo intacto."; exit 1; }
+            echo "Archivo remoto confirmado: $f"
+          done
+      - name: Conmutar index al final con comprobacion de version previa
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p index-comprobado
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o index-comprobado/antes.php;
+            bye;
+          "
+          cmp -s originales/index.php index-comprobado/antes.php || { echo "::error::Index cambio durante despliegue; cancelar."; exit 1; }
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/index.php -o index-capillas-${{ github.run_id }}.tmp;
+            mv index-capillas-${{ github.run_id }}.tmp index.php;
+            get index.php -o index-comprobado/despues.php;
+            bye;
+          "
+          cmp -s release/index.php index-comprobado/despues.php || { echo "::error::Verificacion de index fallida; revisar servidor antes de reintentar"; exit 1; }
+          echo "Index actualizado, antiguos recursos preservados."
+      - name: Validar portal online
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -L --max-redirs 3 --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/)"
+          echo "Portal HTTP $code"
+          case "$code" in 000|404|500|502|503) exit 1;; esac
+          echo '### Servicios Capillas: conciliación mensual publicada' >> "$GITHUB_STEP_SUMMARY"
+          echo '3 JS versionados publicados con validación de contenido. Index conmutado al final. Respaldos preservados.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'La vista autenticada sigue pendiente de conciliación visual posterior al despliegue.' >> "$GITHUB_STEP_SUMMARY"

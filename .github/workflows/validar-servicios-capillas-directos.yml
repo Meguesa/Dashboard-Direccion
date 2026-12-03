@@ -1,0 +1,59 @@
+name: Conciliar Servicios Capillas mensual contra Operaciones
+on:
+  pull_request:
+    paths:
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/app.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/graph.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js'
+      - 'tests/test_servicios_capillas_mensuales.js'
+      - '.github/workflows/validar-servicios-capillas-directos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar sintaxis e invariantes de ingresos y egresos
+        env:
+          TZ: America/Monterrey
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in app.js graph.js servicios-capillas-directos.js; do
+            node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"
+          done
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+      - name: Simular el despliegue quirurgico sobre una instantanea previa
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/capillas-antes /tmp/capillas-release
+          base=69f09ccb08d96db7be00ac8e0bf38936b65db163
+          git show "$base:cpanel-preview-20261105/dashboard-egresos-preview/app.js" > /tmp/capillas-antes/app-agenda-especiales-20261126-v2.js
+          git show "$base:cpanel-preview-20261105/dashboard-egresos-preview/graph.js" > /tmp/capillas-antes/graph-agenda-especiales-20261126-v2.js
+          git show "$base:cpanel-preview-20261105/dashboard-egresos-preview/index.php" > /tmp/capillas-antes/index.php
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('/tmp/capillas-antes/index.php')
+          s=p.read_text()
+          for original,reemplazo in [('graph.js','graph-agenda-especiales-20261126-v2.js'),('app.js','app-agenda-especiales-20261126-v2.js')]:
+              needle=original+'?v='
+              if s.count(needle)!=1: raise Exception(original+': '+str(s.count(needle)))
+              s=s.replace(needle,reemplazo+'?v=',1)
+          s+='\n<!-- 20261126-especiales-v2 -->\n'
+          p.write_text(s)
+          PY
+          python3 tools/patch_live_capillas_mensual.py /tmp/capillas-antes /tmp/capillas-release
+          cd /tmp/capillas-release
+          sha256sum -c manifest.sha256
+          for f in *-20261203-v1.js; do node --check "$f"; done
