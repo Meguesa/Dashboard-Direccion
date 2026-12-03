@@ -1,0 +1,32 @@
+name: Conciliar Servicios Capillas mensual contra Operaciones
+on:
+  pull_request:
+    paths:
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/app.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/graph.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js'
+      - 'tests/test_servicios_capillas_mensuales.js'
+      - '.github/workflows/validar-servicios-capillas-directos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar sintaxis e invariantes de ingresos y egresos
+        env:
+          TZ: America/Monterrey
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in app.js graph.js servicios-capillas-directos.js; do
+            node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"
+          done
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
