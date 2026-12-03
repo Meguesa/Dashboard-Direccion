@@ -42,6 +42,7 @@ const oldBI=[
 ];
 const mix=api.fusionar(oldBI,direct,now);
 assert.equal(mix.iniciados,3);
+assert.equal(mix.concluidos.length,1,"velación de 1 de diciembre ya finalizada");
 assert.equal(mix.programados.length,2);
 assert.equal(mix.pendientes.length,0);
 assert.equal(mix.ausentesEnBI,2,"faltarían dos iniciados en BI");
