@@ -122,16 +122,25 @@
     const referenciasBi = new Set(bi.filter(item =>
       esCapillas(item) && mesBI(item) >= CORTE
     ).map(item => clave(item.referenciaContrato || item.numeroReferencia)).filter(Boolean));
-    const ausentesEnBI = sep.iniciados.filter(x =>
+    // El KPI mensual incluye todo servicio registrado PARA el mes,
+    // independientemente de que su velacion/cremacion haya iniciado.
+    // Los tres estados permanecen separados para la agenda operativa.
+    const registrados = [
+      ...sep.iniciados,
+      ...sep.programados,
+      ...sep.pendientes
+    ];
+    const ausentesEnBI = registrados.filter(x =>
       !referenciasBi.has(clave(x.referenciaContrato))
     ).length;
     return {
-      servicios: historico.concat(sep.iniciados),
+      servicios: historico.concat(registrados),
       programados: sep.programados,
       pendientes: sep.pendientes,
       concluidos: sep.concluidos,
       ausentesEnBI,
       leidos: operativos.length,
+      registrados: registrados.length,
       iniciados: sep.iniciados.length
     };
   }
@@ -160,23 +169,27 @@
     }
     const p = state.datos.serviciosCapillasProgramados || [];
     const q = state.datos.serviciosCapillasPendientes || [];
-    const vigentes = (state.datos.servicios || []).filter(x =>
+    const registrados = (state.datos.servicios || []).filter(x =>
       x.fuente === "Eventos Capillas" && modernos.includes(x.mes));
+    const iniciados = registrados.filter(x =>
+      x.estadoDirectoMensual === "iniciado" || x.estadoDirectoMensual === "concluido"
+    );
     const previstos = p.filter(x => modernos.includes(x.mes));
     const sinHorario = q.filter(x => modernos.includes(x.mes));
     const ultima = state.datos.serviciosCapillasDirectosActualizados
       ? new Date(state.datos.serviciosCapillasDirectosActualizados).toLocaleString("es-MX", {timeZone:TZ})
       : "sin fecha";
-    mensaje.textContent = "Eventos Capillas (Operaciones) · Servicios iniciados: " + vigentes.length +
-      " · Velaciones finalizadas: " + vigentes.filter(x => {
+    mensaje.textContent = "Eventos Capillas (Operaciones) · Total registrado para el periodo: " + registrados.length +
+      " · Iniciados: " + iniciados.length +
+      " · Programados: " + previstos.length +
+      " · Sin inicio/crematorio confirmado: " + sinHorario.length +
+      " · Velaciones finalizadas: " + iniciados.filter(x => {
         const fin = fecha(x.fechaFin);
         return fin && fin <= new Date();
       }).length +
-      " · Programados: " + previstos.length +
-      " · Sin inicio/crematorio confirmado: " + sinHorario.length +
       " · Última validación: " + ultima +
       (antiguos.length ? " · Meses anteriores: BI_Servicios (sin nueva conciliación)." : "") +
-      ". Se cuenta cada servicio por su fecha de inicio, no por fecha de término.";
+      ". El total incluye los servicios programados aunque aún no comiencen; se agrupan por mes previsto de servicio.";
   }
   window.JJPCapillasDirecto = {
     CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado
