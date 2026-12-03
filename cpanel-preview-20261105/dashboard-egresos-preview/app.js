@@ -184,6 +184,7 @@ function obtenerFirmaCacheDashboard() {
     return nombre + ":" + cacheReferencias.get(registros) + ":" + registros.length;
   });
   return JSON.stringify([
+    state.datos.serviciosCapillasDirectosActualizados || "",
     state.anioSeleccionado, state.mesSeleccionado,
     state.mesInicioSeleccionado, state.mesFinSeleccionado,
     ...referencias
@@ -831,6 +832,26 @@ async function actualizarDatosDashboard(opciones = {}) {
 
     state.datos.agendaCapillasOperaciones = datosSharePoint.agendaCapillasOperaciones || [];
     state.datos.agendaCapillasError = datosSharePoint.agendaCapillasError || "";
+    // El historial BI (meses anteriores) se conserva; para meses recientes
+    // los registros operativos validados sustituyen el conteo de Capillas.
+    if (!datosSharePoint.serviciosCapillasMensualesError && window.JJPCapillasDirecto) {
+      const resultado = window.JJPCapillasDirecto.fusionar(
+        state.datos.servicios,
+        datosSharePoint.serviciosCapillasMensuales || []
+      );
+      state.datos.servicios = resultado.servicios;
+      state.datos.serviciosCapillasProgramados = resultado.programados;
+      state.datos.serviciosCapillasPendientes = resultado.pendientes;
+      state.datos.serviciosCapillasDirectosVerificados = true;
+      state.datos.serviciosCapillasDirectosActualizados = new Date().toISOString();
+      state.datos.serviciosCapillasError = "";
+      state.datos.serviciosCapillasAusentesBi = resultado.ausentesEnBI;
+      console.info("Conciliacion directa Capillas:", resultado);
+    } else {
+      state.datos.serviciosCapillasDirectosVerificados = false;
+      state.datos.serviciosCapillasError =
+        datosSharePoint.serviciosCapillasMensualesError || "No se pudo cargar la base directa de Capillas.";
+    }
 
     // Conservar las carátulas históricas ya validadas. Una actualización
     // incremental nunca debe borrar meses anteriores.
@@ -975,6 +996,11 @@ async function guardarDatosEnCache() {
       egresos: state.datos.egresos || [],
       ventas: state.datos.ventas || [],
       servicios: state.datos.servicios || [],
+      serviciosCapillasProgramados: state.datos.serviciosCapillasProgramados || [],
+      serviciosCapillasPendientes: state.datos.serviciosCapillasPendientes || [],
+      serviciosCapillasDirectosVerificados: state.datos.serviciosCapillasDirectosVerificados || false,
+      serviciosCapillasDirectosActualizados: state.datos.serviciosCapillasDirectosActualizados || "",
+      serviciosCapillasError: state.datos.serviciosCapillasError || "",
       marketing: state.datos.marketing || [],
       marketingMedios: state.datos.marketingMedios || [],
       marketingRedes: state.datos.marketingRedes || [],
@@ -1035,6 +1061,12 @@ async function cargarDatosDesdeCache() {
     state.datos.egresos = await cargarEgresosExcel();
     state.datos.ventas = cache.datos.ventas || [];
     state.datos.servicios = cache.datos.servicios || [];
+    state.datos.serviciosCapillasProgramados = cache.datos.serviciosCapillasProgramados || [];
+    state.datos.serviciosCapillasPendientes = cache.datos.serviciosCapillasPendientes || [];
+    // Cache sirve como respaldo visual, pero no equivale a verificacion fresca.
+    state.datos.serviciosCapillasDirectosVerificados = false;
+    state.datos.serviciosCapillasDirectosActualizados = cache.datos.serviciosCapillasDirectosActualizados || "";
+    state.datos.serviciosCapillasError = "Pendiente verificar Eventos Capillas con SharePoint.";
     state.datos.marketing = cache.datos.marketing || [];
     state.datos.marketingMedios = cache.datos.marketingMedios || [];
     state.datos.marketingRedes = cache.datos.marketingRedes || [];
@@ -7996,6 +8028,7 @@ function renderDetalleServicios(mes, totalServicios) {
 }
 
 function renderDetalleServiciosCapillas(mes, totalCapillas) {
+  if (window.JJPCapillasDirecto) window.JJPCapillasDirecto.mostrarEstado(state, mes);
   renderGraficasServiciosCapillas();
   renderTablaServiciosUbicacionCapillas(mes, totalCapillas);
   renderTablaServiciosTipoServicioCapillas(mes, totalCapillas);
