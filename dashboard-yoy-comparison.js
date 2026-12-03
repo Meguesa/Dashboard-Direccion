@@ -253,11 +253,38 @@
     );
   }
 
-  function pintarServiciosCapillas(periodo) {
+  // Comparativo exclusivo de Capillas: corte al dia de hoy en Monterrey.
+  // Las comparativas financieras mantienen su corte de ultimo dia completo.
+  function obtenerPeriodoComparacionCapillas(periodo, ahora = new Date()) {
+    const hoy = fechaCalendarioCapillas(ahora);
+    const esMesActual = periodo.anio === hoy.anio && periodo.mes === hoy.mes;
+    const ultimoActual = new Date(Date.UTC(periodo.anio, periodo.mes, 0)).getUTCDate();
+    const ultimoAnterior = new Date(Date.UTC(periodo.anterior, periodo.mes, 0)).getUTCDate();
+    const diaFinActual = esMesActual ? Math.min(hoy.dia, ultimoActual) : ultimoActual;
+    return {
+      ...periodo,
+      esMesActual,
+      diaFinActual,
+      diaFinAnterior: esMesActual ? Math.min(diaFinActual, ultimoAnterior) : ultimoAnterior
+    };
+  }
+
+  function descripcionPeriodoCapillas(periodo) {
+    const notaRango = periodo.esRango ? " Se usa el mes seleccionado en ‘Hasta’." : "";
+    const nota = " Incluye servicios registrados y programados para las fechas del corte. Horario de Monterrey.";
+    if (periodo.esMesActual) {
+      return "Del 1 al " + periodo.diaFinActual + " de " + periodo.nombreMes +
+        " de cada año (incluye el día actual)." + nota + notaRango;
+    }
+    return "Mes completo de " + periodo.nombreMes + " de cada año." + nota + notaRango;
+  }
+
+  function pintarServiciosCapillas(periodoGeneral) {
+    const periodo = obtenerPeriodoComparacionCapillas(periodoGeneral);
     const actual = calcularServiciosCapillas(periodo.anio, periodo.mes, periodo.diaFinActual);
     const previo = calcularServiciosCapillas(periodo.anterior, periodo.mes, periodo.diaFinAnterior);
 
-    texto("yoyServiciosSubtitle", descripcionPeriodo(periodo));
+    texto("yoyServiciosSubtitle", descripcionPeriodoCapillas(periodo));
 
     pintarFilaServicios(
       "yoyServiciosPrevision",
@@ -403,20 +430,68 @@
     };
   }
 
+  // Una fecha con zona (Graph ISO/UTC) debe convertirse a America/Monterrey
+  // ANTES de extraer el dia. Las fechas sin zona se conservan como calendario local.
+  function fechaCalendarioCapillas(valor) {
+    if (valor === null || valor === undefined || valor === "") return null;
+    const calendario = (anio, mes, dia) => {
+      const verificacion = new Date(Date.UTC(anio, mes - 1, dia));
+      return verificacion.getUTCFullYear() === anio &&
+        verificacion.getUTCMonth() + 1 === mes &&
+        verificacion.getUTCDate() === dia ? { anio, mes, dia } : null;
+    };
+    if (typeof valor === "string") {
+      const s = valor.trim();
+      const tieneZona = /T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) ||
+        /\s\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
+      if (!tieneZona) {
+        let m = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:$|[T\s])/);
+        if (m) return calendario(+m[1], +m[2], +m[3]);
+        m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:$|\s)/);
+        if (m) return calendario(+m[3], +m[2], +m[1]);
+      }
+    }
+    if (typeof valor === "number" && Number.isFinite(valor)) {
+      // Fecha serial Excel: el dia de calendario no depende del huso del navegador.
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(valor) * 86400000);
+      return calendario(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    }
+    const d = valor instanceof Date ? valor : new Date(valor);
+    if (Number.isNaN(d.getTime())) return null;
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Monterrey", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(d);
+    const leer = tipo => Number(partes.find(p => p.type === tipo)?.value);
+    return calendario(leer("year"), leer("month"), leer("day"));
+  }
+
   function calcularServiciosCapillas(anio, mes, diaFin) {
     let totalCapillas = 0;
     let prevision = 0;
     let ui = 0;
+    let hayMes = false;
+    const claveMes = anio + "-" + String(mes).padStart(2, "0");
+    const esDirecto = claveMes >= "2026-12" && Boolean(window.JJPCapillasDirecto);
+    // No presentar un conteo reciente de BI/caché como si estuviera conciliado.
+    if (esDirecto && window.state.datos.serviciosCapillasDirectosVerificados !== true) {
+      return { totalCapillas: 0, prevision: 0, ui: 0, tieneDatos: false };
+    }
 
     (window.state.datos.servicios || []).forEach((item) => {
-      const fecha = fechaDe(item, ["fechaServicio", "fechaCreacionOrigen", "fechaCreacionOriginal", "fechaFin"]);
-      if (!enMesHasta(fecha, anio, mes, diaFin)) return;
-
       const origen = typeof obtenerOrigenServicio === "function"
         ? String(obtenerOrigenServicio(item) || "")
         : String(item.tipoOrigen || item.origen || "");
 
       if (!normalizarPlano(origen).includes("CAPILLA")) return;
+      if (esDirecto && item.fuente !== "Eventos Capillas") return;
+
+      // El mismo conjunto mensual ya incluye iniciados, concluidos, programados
+      // y registros sin horario. No filtrar por estado ni por la hora de inicio.
+      const fecha = ["fechaServicio", "fechaCreacionOrigen", "fechaCreacionOriginal"]
+        .map(campo => fechaCalendarioCapillas(item?.[campo])).find(Boolean);
+      if (!fecha || fecha.anio !== anio || fecha.mes !== mes) return;
+      hayMes = true;
+      if (fecha.dia > diaFin) return;
 
       totalCapillas += 1;
 
@@ -428,7 +503,9 @@
       totalCapillas,
       prevision,
       ui,
-      tieneDatos: totalCapillas > 0
+      // Si hay datos del mes fuera del corte, un cero en el corte es valido.
+      // Para meses directos conciliados, incluso un mes sin registros es cero.
+      tieneDatos: esDirecto || hayMes
     };
   }
 

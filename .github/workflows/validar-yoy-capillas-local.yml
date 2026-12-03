@@ -1,0 +1,51 @@
+name: Validar comparativo Capillas con corte local
+on:
+  pull_request:
+    paths:
+      - '**/dashboard-yoy-comparison.js'
+      - 'dashboard-yoy-comparison.js'
+      - 'tests/test_comparativo_capillas_hora_local.js'
+      - 'tools/patch_live_yoy_capillas.py'
+      - '.github/workflows/validar-yoy-capillas-local.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Probar Capillas y verificar aislamiento de finanzas
+        env:
+          CAPILLAS_YOY_BASE: 1da762973c20b730077daeeb0e3de7922b371220
+          TZ: UTC
+        run: |
+          set -euo pipefail
+          node tests/test_comparativo_capillas_hora_local.js
+          node tests/test_servicios_capillas_mensuales.js
+          TZ=America/Monterrey node tests/test_comparativo_capillas_hora_local.js
+          for f in dashboard-yoy-comparison.js cpanel-preview-20261105/dashboard-{egresos,excel}-preview/dashboard-yoy-comparison.js; do node --check "$f"; done
+          python3 -m py_compile tools/patch_live_yoy_capillas.py
+      - name: Simular el parche sobre archivos anteriores
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/yoy-antes /tmp/yoy-release
+          base=1da762973c20b730077daeeb0e3de7922b371220
+          for f in dashboard-yoy-comparison.js auth.js index.php; do
+            git show "$base:cpanel-preview-20261105/dashboard-egresos-preview/$f" > "/tmp/yoy-antes/$f"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/yoy-antes/index.php')
+          s=p.read_text()
+          s=s.replace('src="app.js?', 'src="app-servicios-capillas-mensual-20261203-v1.js?')
+          s=s.replace('</body>', '<!-- 20261203-capillas-contador-v2 -->' + chr(10) + '</body>')
+          p.write_text(s)
+          PY
+          python3 tools/patch_live_yoy_capillas.py /tmp/yoy-antes /tmp/yoy-release
+          node --check /tmp/yoy-release/dashboard-yoy-comparison-capillas-20261203-v1.js
