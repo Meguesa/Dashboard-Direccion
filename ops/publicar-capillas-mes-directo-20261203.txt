@@ -1,0 +1,5 @@
+PUBLICACION AUTORIZADA 2026-12-03
+Objetivo: corregir Servicios Capillas mensual desde Eventos Capillas.
+Fuente operativa actual 2026-12+, anteriores BI_Servicios hasta validar historico.
+Distinguir iniciados, programados y velaciones finalizadas; conservar Parque, Ingresos, Egresos y Ventas.
+Despliegue seguro: respaldo FTPS, JS nuevos, validacion de hashes y conmutacion atomica del index.
