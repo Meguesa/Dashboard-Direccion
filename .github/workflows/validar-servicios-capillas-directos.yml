@@ -47,8 +47,9 @@ jobs:
           p=Path('/tmp/capillas-antes/index.php')
           s=p.read_text()
           for original,reemplazo in [('graph.js','graph-agenda-especiales-20261126-v2.js'),('app.js','app-agenda-especiales-20261126-v2.js')]:
-              s,n=re.subn(r'(?<=src=")'+re.escape(original)+r'(?=\\?v=)',reemplazo,s)
-              if n!=1: raise Exception(original+': '+str(n))
+              needle=original+'?v='
+              if s.count(needle)!=1: raise Exception(original+': '+str(s.count(needle)))
+              s=s.replace(needle,reemplazo+'?v=',1)
           s+='\n<!-- 20261126-especiales-v2 -->\n'
           p.write_text(s)
           PY
