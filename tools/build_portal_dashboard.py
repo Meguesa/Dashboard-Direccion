@@ -518,7 +518,7 @@ def build_index() -> None:
     source = require_replace(
         source,
         '<link rel="stylesheet" href="styles.css?v=20260804-3" />',
-        '<link rel="stylesheet" href="styles.css?v=20261207-jdjp-v2" />\n'
+        '<link rel="stylesheet" href="styles.css?v=20261207-jdjp-ui-v3" />\n'
         '  <link rel="stylesheet" href="portal-integration.css?v=20260823-3" />\n'
         '  <link rel="stylesheet" href="account-menu.css?v=20260823-2" />\n'
         '  <link rel="stylesheet" href="dashboard-role-access.css?v=20260823-2" />',
@@ -565,7 +565,7 @@ def build_index() -> None:
       </div>
 
       <div class="dashboard-portal-actions">
-        <a class="dashboard-portal-back jdjp-portal-link" href="/" aria-label="Regresar al portal"><span class="jdjp-portal-full">Regresar al portal</span><span class="jdjp-portal-short" aria-hidden="true">Portal</span></a>
+        <a class="dashboard-portal-back jdjp-portal-link" href="/" aria-label="Regresar al portal" title="Regresar al portal"><svg class="jdjp-portal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5M9.5 21v-7h5v7"></path></svg><span class="jdjp-portal-label" aria-hidden="true">Portal</span></a>
         <details class="account-menu">
           <summary class="account-trigger" aria-label="Abrir menú de usuario" title="<?= $name ?>">
             <svg viewBox="0 0 24 24" aria-hidden="true">

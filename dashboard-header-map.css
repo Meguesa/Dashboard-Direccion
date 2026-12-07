@@ -293,3 +293,36 @@ body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger{flex:none}
   body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-short{display:inline}
   body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger{width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;flex-basis:44px!important}
 }
+
+/* JdJP UI v3: solo identidad y navegación. No afecta filtros ni gráficas. */
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:18px;width:min(1180px,calc(100% - 36px));min-height:86px;padding:0}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title{grid-column:1;grid-row:1;min-width:0;gap:12px}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title::before{content:"";display:block;width:52px;height:52px;flex:0 0 52px;background:url('/mapa/assets/logo.jpg') center/contain no-repeat}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text{min-width:0}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text strong{order:0;color:#3a1109;line-height:1.15}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text span{order:1;color:#225b8a;font-weight:700}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-actions{grid-column:3;grid-row:1;justify-self:end;justify-content:flex-end;width:auto;gap:12px}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link{display:inline-flex;box-sizing:border-box;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 15px;gap:8px;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;font-weight:800;white-space:nowrap;text-decoration:none}
+body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-icon{display:block;width:21px;height:21px;flex:0 0 21px}
+body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-label{display:inline}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link:focus-visible,body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+body.dashboard-portal-page .dashboard-page .page-back-button{min-height:44px}
+@media(max-width:1100px){
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner::before{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-actions{grid-column:2}
+}
+@media(max-width:720px){
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner{width:calc(100% - 24px);min-height:76px;gap:6px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title{gap:8px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title::before{width:36px;height:36px;flex:0 0 36px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text strong{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text span{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-actions{gap:6px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link{width:44px;height:44px;padding:0;gap:0}
+  body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-label{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-icon{width:22px;height:22px;flex-basis:22px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger{box-sizing:border-box;width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important}
+  body.dashboard-portal-page .dashboard-page .page-back-button{white-space:normal}
+}
