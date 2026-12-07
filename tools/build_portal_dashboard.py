@@ -518,7 +518,7 @@ def build_index() -> None:
     source = require_replace(
         source,
         '<link rel="stylesheet" href="styles.css?v=20260804-3" />',
-        '<link rel="stylesheet" href="styles.css?v=20260823-3" />\n'
+        '<link rel="stylesheet" href="styles.css?v=20261207-jdjp-v2" />\n'
         '  <link rel="stylesheet" href="portal-integration.css?v=20260823-3" />\n'
         '  <link rel="stylesheet" href="account-menu.css?v=20260823-2" />\n'
         '  <link rel="stylesheet" href="dashboard-role-access.css?v=20260823-2" />',
@@ -565,7 +565,7 @@ def build_index() -> None:
       </div>
 
       <div class="dashboard-portal-actions">
-        <a class="dashboard-portal-back" href="/">Regresar al portal</a>
+        <a class="dashboard-portal-back jdjp-portal-link" href="/" aria-label="Regresar al portal"><span class="jdjp-portal-full">Regresar al portal</span><span class="jdjp-portal-short" aria-hidden="true">Portal</span></a>
         <details class="account-menu">
           <summary class="account-trigger" aria-label="Abrir menú de usuario" title="<?= $name ?>">
             <svg viewBox="0 0 24 24" aria-hidden="true">

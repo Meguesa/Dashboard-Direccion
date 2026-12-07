@@ -266,3 +266,30 @@ body.dashboard-portal-page #fullRefreshButton[aria-busy="true"] {
     font-size: 11px;
   }
 }
+
+/* JdJP UI v2: encabezado corporativo; sin cambios de lógica operativa. */
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title::before{width:52px;height:52px;flex:0 0 52px}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:#3a1109;background:#fff;border:1px solid #e3d3c8;border-radius:10px;font-weight:800;white-space:nowrap}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link:hover{background:#fff8e6;border-color:#fdbb2d}
+body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-short{display:none}
+body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link:focus-visible,body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger:focus-visible{outline:3px solid #225b8a!important;outline-offset:2px}
+body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger{flex:none}
+
+@media(max-width:1000px){
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner{grid-template-columns:minmax(0,1fr) auto;gap:12px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner::before{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-actions{grid-column:2}
+}
+@media(max-width:720px){
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-toolbar-inner{width:calc(100% - 24px);min-height:76px;gap:6px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title{gap:8px;min-width:0}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title::before{width:36px;height:36px;flex:0 0 36px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text{min-width:0}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text strong{font-size:18px;white-space:normal;overflow-wrap:anywhere;line-height:1.15}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-title-text span{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-actions{gap:6px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .dashboard-portal-back.jdjp-portal-link{min-height:44px;padding:0 9px;font-size:13px}
+  body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-full{display:none}
+  body.dashboard-portal-page .dashboard-portal-toolbar .jdjp-portal-short{display:inline}
+  body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger{width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;max-height:44px!important;flex-basis:44px!important}
+}
