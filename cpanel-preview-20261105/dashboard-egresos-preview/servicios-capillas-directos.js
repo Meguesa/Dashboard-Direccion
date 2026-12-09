@@ -44,6 +44,15 @@
       (tipo.includes("SIN VELACION") ||
        (!tipo.includes("CON VELACION") && !inicio && !fin));
   }
+  // Currency fields are supplied by Graph as numbers. Do not confuse an
+  // absent or invalid amount with an explicit zero.
+  function importe(value) {
+    if (typeof value !== "number" && typeof value !== "string") return null;
+    if (typeof value === "string" && !/^-?\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 && Number.isSafeInteger(Math.round(n * 100))
+      ? Math.round(n * 100) / 100 : null;
+  }
   function transformar(item, ahora = new Date()) {
     const c = item?.fields || {};
     if (c.ModoPrueba === true || acentuar(c.ModoPrueba) === "TRUE") return null;
@@ -84,6 +93,9 @@
       tipoServicio: tipo,
       asesor: String(c.field_11 || "").trim(),
       responsable: String(c.field_11 || "").trim(),
+      // Confirmed internal columns in Registro-Servicios-JJP/api/registro-servicio.php.
+      precioVenta: importe(c.field_12),
+      precioTotalServicio: importe(c.field_27),
       estadoDirectoMensual: estado,
       sinFechaConfirmada: pendienteFecha,
       agendaSinVelacion: sinVelacion
@@ -168,7 +180,126 @@
     mensaje.textContent = "ADVERTENCIA: la lectura de Eventos Capillas no se pudo validar. Los totales recientes no están conciliados; no utilizarlos para informes hasta actualizar. " +
       String(state.datos.serviciosCapillasError || "");
   }
+  // Independent monetary snapshot. The operational merge never determines
+  // financial availability. One verified snapshot per month and origin.
+  function origenUi(r) {
+    const o = [r?.origen, r?.tipoOrigen, r?.fuente].map(acentuar);
+    if (o.some(x => x.includes("CAPILLA"))) return "Capillas";
+    if (o.some(x => x.includes("PARQUE"))) return "Parque";
+    if (acentuar(r?.sucursal).match(/CHURUBUSCO|APODACA|AGUA FRIA/)) return "Capillas";
+    if (acentuar(r?.ubicacionServicio).match(/LOTE|NICHO|SECCION/)) return "Parque";
+    return "";
+  }
+  const esUi = r => acentuar(r?.previsionUsoInmediato) === "USO INMEDIATO";
+  const mesValido = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m)) && String(m).slice(0,4) >= "2000";
+  function mesesDelAnio(y) {
+    return Array.from({length:12}, (_,i) => y+"-"+String(i+1).padStart(2,"0"));
+  }
+  function actualizarVentasUi(anterior, {bi=[], directos=[], meses=[], biOk=false, directosOk=false, ahora=new Date()} = {}) {
+    const out = {};
+    for (const [m,v] of Object.entries(anterior || {})) {
+      if (mesValido(m) && v && typeof v === "object") out[m] = {...v};
+    }
+    const hoy = mesLocal(ahora);
+    const ahoraIso = ahora.toISOString();
+    const indexBi = new Map(), indexDirectos = new Map();
+    for (const r of bi) {
+      const m=mesBI(r);
+      if (!mesValido(m)) continue;
+      if (!indexBi.has(m)) indexBi.set(m,[]);
+      indexBi.get(m).push(r);
+    }
+    const sep=separar(directos,ahora);
+    for (const r of [...sep.iniciados,...sep.programados,...sep.pendientes]) {
+      if (!mesValido(r.mes)) continue;
+      if (!indexDirectos.has(r.mes)) indexDirectos.set(r.mes,[]);
+      indexDirectos.get(r.mes).push(r);
+    }
+    const mesesBi=new Set(meses.filter(mesValido));
+    if (!meses.length) {
+      const years=new Set([hoy.slice(0,4),...Object.keys(out).map(m=>m.slice(0,4)),...Array.from(indexBi.keys(),m=>m.slice(0,4))]);
+      for(const y of years) for(const m of mesesDelAnio(y)) mesesBi.add(m);
+    }
+    const mesesDir=new Set([...Object.keys(out),...mesesBi,...indexDirectos.keys()].filter(m=>mesValido(m)&&m>=CORTE));
+    function guardar(m,origin,rows,ok,source) {
+      out[m] ||= {};
+      const prev=out[m][origin];
+      const ui=rows.filter(esUi);
+      const valores=ui.map(r=>importe(origin==="Capillas"?r.precioVenta:r.precioTotalServicio));
+      const ids=ui.map(r=>String(r.idOrigen||r.id||""));
+      const correcto=ok && valores.every(x=>x!==null) && ids.every(Boolean) && new Set(ids).size===ids.length;
+      if (!correcto) {
+        out[m][origin]=prev && Array.isArray(prev.filas)
+          ? {...prev,estado:"anterior",motivo:ok?"Importe o identificador pendiente de verificar":"No se pudo actualizar la fuente"}
+          : {filas:null,fecha:"",estado:"no_disponible",fuente:source,motivo:ok?"Importe o identificador pendiente de verificar":"No se pudo actualizar la fuente"};
+        return;
+      }
+      out[m][origin]={
+        filas:ui.map((r,i)=>({
+          id:ids[i], mes:m, origen:origin, previsionUsoInmediato:"USO INMEDIATO",
+          asesor:String(r.asesor||r.responsable||"").trim(),
+          monto:valores[i]
+        })),
+        fecha:ahoraIso, estado:"verificado", fuente:source, motivo:""
+      };
+    }
+    for (const m of mesesBi) {
+      const rows=indexBi.get(m)||[];
+      const desconocido=rows.some(r=>esUi(r)&&!origenUi(r));
+      guardar(m,"Parque",rows.filter(r=>origenUi(r)==="Parque"),biOk&&!desconocido,"BI_Servicios");
+      if(m<CORTE)guardar(m,"Capillas",rows.filter(r=>origenUi(r)==="Capillas"),biOk&&!desconocido,"BI_Servicios");
+    }
+    for(const m of mesesDir) guardar(m,"Capillas",indexDirectos.get(m)||[],directosOk,"Eventos Capillas");
+    return out;
+  }
+  function leerVentasUi(snapshot, periodo) {
+    const meses=Array.isArray(periodo)?periodo:[periodo];
+    const filas=[], fuentes=[]; let completo=meses.length>0, anterior=false;
+    for(const m of meses) for(const origin of ["Capillas","Parque"]) {
+      const v=snapshot?.[m]?.[origin];
+      if(!v||!Array.isArray(v.filas)||v.filas.some(r=>importe(r.monto)===null)){
+        completo=false;fuentes.push({mes:m,origen:origin,estado:"no_disponible",fecha:""});continue;
+      }
+      if(v.estado!=="verificado")anterior=true;
+      filas.push(...v.filas);
+      fuentes.push({mes:m,origen:origin,estado:v.estado,fecha:v.fecha});
+    }
+    return {filas,fuentes,completo,anterior,total:completo?filas.reduce((n,r)=>n+Math.round(r.monto*100),0)/100:NaN};
+  }
+  function restaurarVentasUi(snapshot) {
+    const out={};
+    for(const [m,origenes] of Object.entries(snapshot||{})){
+      if(!mesValido(m)||!origenes)continue;
+      out[m]={};
+      for(const origin of ["Capillas","Parque"]){
+        const v=origenes[origin];
+        if(v)out[m][origin]={...v,estado:Array.isArray(v.filas)?"anterior":"no_disponible"};
+      }
+    }
+    return out;
+  }
+  function mostrarEstadoVentasUi(snapshot,periodo) {
+    const info=leerVentasUi(snapshot,periodo);
+    const kpi=document.getElementById("pageVentasUiTotal");
+    if(!kpi)return;
+    let aviso=document.getElementById("estadoVentasUiFinanciero");
+    if(info.completo&&!info.anterior){aviso?.remove();return;}
+    if(!aviso){
+      aviso=document.createElement("small");aviso.id="estadoVentasUiFinanciero";
+      aviso.setAttribute("role","status");aviso.style.cssText="display:block;font-size:11px;line-height:1.4;margin-top:5px;color:#92400e;overflow-wrap:anywhere";
+      kpi.insertAdjacentElement("afterend",aviso);
+    }
+    const fmt=new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"});
+    if(!info.completo){
+      const conocidos=info.filas.reduce((n,r)=>n+Math.round(r.monto*100),0)/100;
+      aviso.textContent="Información parcial; subtotal con datos verificados: "+fmt.format(conocidos)+". Falta "+[...new Set(info.fuentes.filter(f=>f.estado==="no_disponible").map(f=>f.origen))].join(" / ")+".";
+    }else{
+      const fechas=info.fuentes.map(f=>f.fecha).filter(Boolean).sort();
+      aviso.textContent="Último dato validado"+(fechas.length?" · "+new Date(fechas[0]).toLocaleString("es-MX",{timeZone:TZ}):"")+". Actualización pendiente.";
+    }
+  }
   window.JJPCapillasDirecto = {
-    CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado
+    CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado,
+    importe, actualizarVentasUi, leerVentasUi, restaurarVentasUi, mostrarEstadoVentasUi
   };
 })();

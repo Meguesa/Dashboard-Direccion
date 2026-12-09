@@ -172,7 +172,7 @@ let cacheEscrituraEnCurso = null;
 
 function obtenerFirmaCacheDashboard() {
   const nombres = [
-    "ingresos", "egresos", "ventas", "servicios", "marketing",
+    "ingresos", "egresos", "ventas", "servicios", "ventasUiSnapshot", "marketing",
     "marketingMedios", "marketingRedes", "metasCobranza",
     "metasVentas", "alertas", "parquePropiedades"
   ];
@@ -780,7 +780,9 @@ async function actualizarDatosDashboard(opciones = {}) {
   actualizacionEnCurso = true;
 
   const mensaje = opciones.mensaje || "Actualizando información desde SharePoint...";
-  const modoCargaSolicitado = opciones.modoCarga || (cacheCargadoDashboard ? "incremental" : "completa");
+  // Seed the independent financial history once; do not trust the old merged cache.
+  const modoCargaSolicitado = !Object.keys(state.datos.ventasUiSnapshot || {}).length
+    ? "completa" : (opciones.modoCarga || (cacheCargadoDashboard ? "incremental" : "completa"));
 
   mostrarPanelEstado(
     mensaje,
@@ -824,11 +826,25 @@ async function actualizarDatosDashboard(opciones = {}) {
     state.datos.marketingRedes =
       datosSharePoint.marketingRedes || [];
 
-    state.datos.servicios = reemplazarRegistrosPorMes(
-      state.datos.servicios,
-      datosSharePoint.servicios || [],
-      mesesRecargados
-    );
+    if(datosSharePoint.serviciosBiLecturaOk !== false) {
+      state.datos.servicios = reemplazarRegistrosPorMes(
+        state.datos.servicios,
+        datosSharePoint.servicios || [],
+        mesesRecargados
+      );
+    }
+    // Keep financial amounts independent from the operational service merge.
+    if (window.JJPCapillasDirecto?.actualizarVentasUi) {
+      state.datos.ventasUiSnapshot = window.JJPCapillasDirecto.actualizarVentasUi(
+        state.datos.ventasUiSnapshot, {
+          bi: datosSharePoint.servicios || [],
+          directos: datosSharePoint.serviciosCapillasMensuales || [],
+          meses: mesesRecargados,
+          biOk: datosSharePoint.serviciosBiLecturaOk === true,
+          directosOk: !datosSharePoint.serviciosCapillasMensualesError
+        }
+      );
+    }
 
     state.datos.agendaCapillasOperaciones = datosSharePoint.agendaCapillasOperaciones || [];
     state.datos.agendaCapillasError = datosSharePoint.agendaCapillasError || "";
@@ -996,6 +1012,7 @@ async function guardarDatosEnCache() {
       egresos: state.datos.egresos || [],
       ventas: state.datos.ventas || [],
       servicios: state.datos.servicios || [],
+      ventasUiSnapshot: state.datos.ventasUiSnapshot || {},
       serviciosCapillasProgramados: state.datos.serviciosCapillasProgramados || [],
       serviciosCapillasPendientes: state.datos.serviciosCapillasPendientes || [],
       serviciosCapillasDirectosVerificados: state.datos.serviciosCapillasDirectosVerificados || false,
@@ -1061,6 +1078,7 @@ async function cargarDatosDesdeCache() {
     state.datos.egresos = await cargarEgresosExcel();
     state.datos.ventas = cache.datos.ventas || [];
     state.datos.servicios = cache.datos.servicios || [];
+    state.datos.ventasUiSnapshot = window.JJPCapillasDirecto?.restaurarVentasUi(cache.datos.ventasUiSnapshot) || {};
     state.datos.serviciosCapillasProgramados = cache.datos.serviciosCapillasProgramados || [];
     state.datos.serviciosCapillasPendientes = cache.datos.serviciosCapillasPendientes || [];
     // Cache sirve como respaldo visual, pero no equivale a verificacion fresca.
@@ -1417,6 +1435,7 @@ function renderDashboard() {
   );
 
   setText("pageVentasUiTotal", formatoMoneda(ventasUi));
+  window.JJPCapillasDirecto?.mostrarEstadoVentasUi(state.datos.ventasUiSnapshot,mes);
   setText("pageVentasMetaUi", formatoMoneda(metaUi));
 
   setText(
@@ -2763,12 +2782,7 @@ function sumarVentasPrevision(mes) {
 }
 
 function sumarVentasUiPeriodo(mes) {
-  return calcularVentasUiPorResponsable(mes)
-    .reduce((total, fila) => {
-      return total
-        + Number(fila.montoUiCapillas || 0)
-        + Number(fila.montoUiParque || 0);
-    }, 0);
+  return window.JJPCapillasDirecto?.leerVentasUi(state.datos.ventasUiSnapshot,mes).total ?? NaN;
 }
 
 function sumarVentas(mes) {
@@ -6994,6 +7008,7 @@ function renderTablaVentasUiResponsable(mes) {
   }
 
   const filas = calcularVentasUiPorResponsable(mes);
+  const estadoUi = window.JJPCapillasDirecto?.leerVentasUi(state.datos.ventasUiSnapshot,mes);
 
   const totalServiciosUi = filas.reduce((suma, fila) => {
     return suma
@@ -7004,7 +7019,7 @@ function renderTablaVentasUiResponsable(mes) {
   if (filas.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6">Sin ventas de Uso Inmediato para el periodo seleccionado.</td>
+        <td colspan="6">${estadoUi?.completo ? "Sin ventas de Uso Inmediato para el periodo seleccionado." : "Información de ventas UI pendiente de validar."}</td>
       </tr>
     `;
     return;
@@ -7036,12 +7051,11 @@ function renderTablaVentasUiResponsable(mes) {
 function calcularVentasUiPorResponsable(mes) {
   const grupos = new Map();
 
-  obtenerServiciosUsoInmediatoBiServicios(mes).forEach((servicio) => {
+  const estadoUi=window.JJPCapillasDirecto?.leerVentasUi(state.datos.ventasUiSnapshot,mes);
+  (estadoUi?.filas || []).forEach((servicio) => {
     const responsable = obtenerAsesorServicioUi(servicio);
-    const origen = obtenerOrigenServicio(servicio);
-    const monto = origen === "Capillas"
-      ? obtenerMontoServicioUiCapillas(servicio)
-      : obtenerMontoServicioUi(servicio);
+    const origen = servicio.origen;
+    const monto = servicio.monto;
 
     if (!grupos.has(responsable)) {
       grupos.set(responsable, {

@@ -320,7 +320,8 @@ async function cargarDatosSharePoint(opciones = {}) {
     const marketing = await obtenerMarketingSharePoint();
     const marketingMedios = await obtenerMarketingMediosSharePoint();
     const marketingRedes = await obtenerMarketingRedesSharePoint();
-    const servicios = await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : []);
+    const serviciosLeidos = await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : []);
+    const servicios = serviciosLeidos || [];
     const agendaCapillasOperaciones = await obtenerAgendaCapillasOperacionesSeguro();
     const mesesMetaRecientes = usarFiltroMeses ? mesesRecargados : obtenerMesesRecargaReciente();
     const metasCobranza = await obtenerMetasCobranzaExcel(mesesMetaRecientes);
@@ -336,6 +337,7 @@ async function cargarDatosSharePoint(opciones = {}) {
       egresos,
       ventas,
       servicios,
+      serviciosBiLecturaOk: Array.isArray(serviciosLeidos),
       agendaCapillasOperaciones: agendaCapillasOperaciones.servicios,
       agendaCapillasError: agendaCapillasOperaciones.error,
       serviciosCapillasMensuales: agendaCapillasOperaciones.serviciosMensuales,
@@ -620,13 +622,13 @@ async function obtenerServiciosSharePoint(mesesFiltro = []) {
           "EstatusLiquidacion"
         ])),
       
-        precioVenta: convertirNumero(obtenerCampoSharePoint(f, [
+        precioVenta: window.JJPCapillasDirecto.importe(obtenerCampoSharePoint(f, [
           "Precio_Venta",
           "Precio_x005f_Venta",
           "PrecioVenta"
         ])),
       
-        precioTotalServicio: convertirNumero(obtenerCampoSharePoint(f, [
+        precioTotalServicio: window.JJPCapillasDirecto.importe(obtenerCampoSharePoint(f, [
           "Precio_Total_Servicio",
           "Precio_x005f_Total_x005f_Servicio",
           "PrecioTotalServicio"
@@ -670,7 +672,7 @@ async function obtenerServiciosSharePoint(mesesFiltro = []) {
   } catch (error) {
     console.error("Error leyendo BI_Servicios:", error);
     setAuthStatus("Error al leer BI_Servicios.");
-    return [];
+    return null; // A failed read is not a verified empty list.
   }
 }
 
