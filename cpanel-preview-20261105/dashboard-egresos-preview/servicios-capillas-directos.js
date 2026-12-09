@@ -264,7 +264,9 @@
       filas.push(...v.filas);
       fuentes.push({mes:m,origen:origin,estado:v.estado,fecha:v.fecha});
     }
-    return {filas,fuentes,completo,anterior,total:completo?filas.reduce((n,r)=>n+Math.round(r.monto*100),0)/100:NaN};
+    const hayDatos=fuentes.some(f=>f.estado!=="no_disponible");
+    const subtotal=hayDatos?filas.reduce((n,r)=>n+Math.round(r.monto*100),0)/100:NaN;
+    return {filas,fuentes,completo,anterior,subtotal,total:completo?subtotal:NaN};
   }
   function restaurarVentasUi(snapshot) {
     const out={};

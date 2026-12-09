@@ -1342,7 +1342,9 @@ function renderDashboard() {
   const totalIngresos = sumarIngresos(mes);
   const totalEgresos = sumarEgresos(mes);
   const ventasPrevision = sumarVentasPrevision(mes);
-  const ventasUi = sumarVentasUiPeriodo(mes);
+  const uiFinanciero = window.JJPCapillasDirecto?.leerVentasUi(state.datos.ventasUiSnapshot,mes);
+  const ventasUi = uiFinanciero?.total ?? NaN;
+  const ventasUiVisible = uiFinanciero?.subtotal ?? NaN;
   const totalVentas = ventasPrevision + ventasUi;
   const totalMarketingVentasGeneradas = sumarMarketingVentasGeneradas(mes);
 
@@ -1364,7 +1366,7 @@ function renderDashboard() {
     : 0;
 
   const porcentajeCumplimientoUi = metaUi > 0
-    ? ventasUi / metaUi
+    ? ventasUiVisible / metaUi
     : 0;
 
   const totalCapillas = contarServiciosPorOrigen(mes, "CAPILLA");
@@ -1437,13 +1439,13 @@ function renderDashboard() {
     metaPrevision > 0 ? formatoPorcentaje(porcentajeCumplimientoPrevision) : "—"
   );
 
-  setText("pageVentasUiTotal", formatoMoneda(ventasUi));
+  setText("pageVentasUiTotal", formatoMoneda(ventasUiVisible));
   window.JJPCapillasDirecto?.mostrarEstadoVentasUi(state.datos.ventasUiSnapshot,mes);
   setText("pageVentasMetaUi", formatoMoneda(metaUi));
 
   setText(
     "pageVentasCumplimientoUi",
-    metaUi > 0 ? formatoPorcentaje(porcentajeCumplimientoUi) : "—"
+    metaUi > 0 && Number.isFinite(ventasUiVisible) ? formatoPorcentaje(porcentajeCumplimientoUi) + (uiFinanciero?.completo ? "" : " (parcial)") : "—"
   );
 
   setText("pageVentasContratos", formatoNumero(totalContratos));
