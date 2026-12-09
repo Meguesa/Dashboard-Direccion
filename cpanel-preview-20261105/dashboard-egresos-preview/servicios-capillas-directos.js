@@ -226,7 +226,7 @@
       const prev=out[m][origin];
       const ui=rows.filter(esUi);
       const valores=ui.map(r=>importe(origin==="Capillas"?r.precioVenta:r.precioTotalServicio));
-      const ids=ui.map(r=>String(r.idOrigen||r.id||""));
+      const ids=ui.map(r=>String(r.id||r.idOrigen||""));
       const correcto=ok && valores.every(x=>x!==null) && ids.every(Boolean) && new Set(ids).size===ids.length;
       if (!correcto) {
         out[m][origin]=prev && Array.isArray(prev.filas)
@@ -292,7 +292,9 @@
     const fmt=new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"});
     if(!info.completo){
       const conocidos=info.filas.reduce((n,r)=>n+Math.round(r.monto*100),0)/100;
-      aviso.textContent="Información parcial; subtotal con datos verificados: "+fmt.format(conocidos)+". Falta "+[...new Set(info.fuentes.filter(f=>f.estado==="no_disponible").map(f=>f.origen))].join(" / ")+".";
+      const verificadas=info.fuentes.some(f=>f.estado!=="no_disponible");
+      aviso.textContent=(verificadas?"Información parcial; subtotal conocido: "+fmt.format(conocidos)+". ":"Sin importes validados para el periodo. ")+(info.anterior?"Incluye datos de la última lectura válida. ":"")+"Falta "+[...new Set(info.fuentes.filter(f=>f.estado==="no_disponible").map(f=>f.origen))].join(" / ")+".";
+
     }else{
       const fechas=info.fuentes.map(f=>f.fecha).filter(Boolean).sort();
       aviso.textContent="Último dato validado"+(fechas.length?" · "+new Date(fechas[0]).toLocaleString("es-MX",{timeZone:TZ}):"")+". Actualización pendiente.";

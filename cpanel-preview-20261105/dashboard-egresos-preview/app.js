@@ -781,7 +781,7 @@ async function actualizarDatosDashboard(opciones = {}) {
 
   const mensaje = opciones.mensaje || "Actualizando información desde SharePoint...";
   // Seed the independent financial history once; do not trust the old merged cache.
-  const modoCargaSolicitado = !Object.keys(state.datos.ventasUiSnapshot || {}).length
+  const modoCargaSolicitado = state.datos.ventasUiCargaCompleta !== true
     ? "completa" : (opciones.modoCarga || (cacheCargadoDashboard ? "incremental" : "completa"));
 
   mostrarPanelEstado(
@@ -833,6 +833,7 @@ async function actualizarDatosDashboard(opciones = {}) {
         mesesRecargados
       );
     }
+    if(mesesRecargados.length===0 && datosSharePoint.serviciosBiLecturaOk===true) state.datos.ventasUiCargaCompleta=true;
     // Keep financial amounts independent from the operational service merge.
     if (window.JJPCapillasDirecto?.actualizarVentasUi) {
       state.datos.ventasUiSnapshot = window.JJPCapillasDirecto.actualizarVentasUi(
@@ -1013,6 +1014,7 @@ async function guardarDatosEnCache() {
       ventas: state.datos.ventas || [],
       servicios: state.datos.servicios || [],
       ventasUiSnapshot: state.datos.ventasUiSnapshot || {},
+      ventasUiCargaCompleta: state.datos.ventasUiCargaCompleta === true,
       serviciosCapillasProgramados: state.datos.serviciosCapillasProgramados || [],
       serviciosCapillasPendientes: state.datos.serviciosCapillasPendientes || [],
       serviciosCapillasDirectosVerificados: state.datos.serviciosCapillasDirectosVerificados || false,
@@ -1079,6 +1081,7 @@ async function cargarDatosDesdeCache() {
     state.datos.ventas = cache.datos.ventas || [];
     state.datos.servicios = cache.datos.servicios || [];
     state.datos.ventasUiSnapshot = window.JJPCapillasDirecto?.restaurarVentasUi(cache.datos.ventasUiSnapshot) || {};
+    state.datos.ventasUiCargaCompleta = cache.datos.ventasUiCargaCompleta === true;
     state.datos.serviciosCapillasProgramados = cache.datos.serviciosCapillasProgramados || [];
     state.datos.serviciosCapillasPendientes = cache.datos.serviciosCapillasPendientes || [];
     // Cache sirve como respaldo visual, pero no equivale a verificacion fresca.

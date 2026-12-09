@@ -1,0 +1,59 @@
+name: Validar importes UI y conservacion de datos
+on:
+  push:
+    branches: ['fix/ventas-ui-importes-20261209']
+  pull_request:
+    paths:
+      - 'tests/test_ventas_ui_financiero.js'
+      - 'tools/patch_live_ventas_ui.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sintaxis y regresiones de Ventas, Capillas y comparativos
+        env:
+          TZ: America/Monterrey
+        run: |
+          set -euo pipefail
+          for f in app.js graph.js servicios-capillas-directos.js; do node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"; done
+          node tests/test_ventas_ui_financiero.js
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+          node tests/test_comparativo_capillas_hora_local.js
+          python3 -m py_compile tools/patch_live_ventas_ui.py
+      - name: Simular parche sobre la version previa sin modificar cPanel
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          import patch_live_ventas_ui as p
+          orig=Path("simulacion-original")
+          out=Path("simulacion-release")
+          orig.mkdir()
+          for name,(old,new) in p.ASSETS.items():
+              s=p.baseline(name)
+              (orig/old).write_text(s,encoding="utf-8")
+          index=p.baseline("index.php")
+          for name,(old,new) in p.ASSETS.items():
+              index=p.replace_once(index,name+"?v=",old+"?v=")
+          (orig/"index.php").write_text(index,encoding="utf-8")
+          p.build(orig,out)
+          for name,(old,new) in p.ASSETS.items():
+              assert (out/new).read_text()==(p.ROOT/p.SOURCE/name).read_text()
+          assert '<strong id="pageVentasUiTotal">—</strong>' in (out/"index.php").read_text()
+          assert '<strong id="pageVentasCumplimientoUi">—</strong>' in (out/"index.php").read_text()
+          PY
+          for f in simulacion-release/*.js; do node --check "$f"; done
