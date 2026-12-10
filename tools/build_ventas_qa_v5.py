@@ -144,7 +144,7 @@ def patch_app(s):
             anchor="function "+name+"(mes) {"
             return once(block,anchor,anchor+"\n  const periodoAnualQA = normalizarPeriodoDashboard(mes);\n  if (periodoAnualQA.some(k => String(k).slice(0,4) >= '2027')) return window.JJPVentasQaV5.directorGoal(periodoAnualQA, '"+field+"');")
         s=edit_function(s,name,goal)
-    s=edit_function(s,"renderTablaVentasAsesor",lambda b:once(b,"Sin información para el mes seleccionado.",'\${window.JJPVentasQaV5.available(normalizarPeriodoDashboard(mes)) ? "Sin información para el mes seleccionado." : "Información no disponible: periodo sin Excel validado."}'))
+    s=edit_function(s,"renderTablaVentasAsesor",lambda b:once(b,"Sin información para el mes seleccionado.",'${window.JJPVentasQaV5.available(normalizarPeriodoDashboard(mes)) ? "Sin información para el mes seleccionado." : "Información no disponible: periodo sin Excel validado."}'))
     s=edit_function(s,"renderGraficaVentasMensuales",lambda b:once(b,'formatoMoneda(context.parsed.y || 0)','formatoMoneda(Number.isFinite(context.parsed.y) ? context.parsed.y : NaN)'))
     return s
 
