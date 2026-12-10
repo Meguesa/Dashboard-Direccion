@@ -128,3 +128,15 @@ La hoja PPTO PREVISIÓN 2026 contiene 12 referencias mensuales 2025 (total 74,65
 ### Siguiente fase de automatización
 
 El cron versionado dashboard_excel_cron.php invoca hsRun() y egRun(), pero no veRun(). El motor Ventas instalado 20261113-metas-manuales-3 ya ofrece veRun(false) con lock exclusivo, verificación eTag y escritura de snapshots; su versión conserva fuente productiva sin cambios. Antes de habilitar, verificar cron real de cPanel, ruta y binario PHP, equivalencia de motor/caché usados por QA. No confundir el refresco de interfaz de 15 minutos con regeneración de snapshot en servidor. Programar un proceso independiente de Ventas en QA cada 15 minutos, observar al menos dos ciclos y comprobar ausencia de regresiones, sin editar Ingresos/Egresos ni publicar corte. Producción y Power Automate siguen sin cambios.
+
+### Primera ejecución automática de Ventas QA (10/12/2026)
+
+cPanel: se conservó el trabajo existente de Ingresos/Egresos `*/15 * * * *`. Se agregó un trabajo independiente de Ventas QA `5,20,35,50 * * * *`, con PHP 8.2, resolución del document root mediante UAPI y ejecución de veRun(false) del motor QA. El nuevo comando se verificó en el listado de cron de cPanel. Registro privado: /home/juanpab1/bi-ingresos-privado/cron_ventas_qa.log.
+
+Manifiesto autenticado `ventas-excel.php?modo=manifest`, consultado después del ciclo de las 14:20 (Monterrey):
+- build: 20261118-presupuestos-ui-historico-qa-1.
+- verificadoUTC: 2026-12-10T20:20:12+00:00; valor anterior 2026-12-10T20:01:06+00:00.
+- version: ec6e3c97ed7471269d90f099cc1d5e8ea72c1468176af6e92a4ba00857a89b8b (distinta de la anterior).
+- validado: true, 12/12 meses con caché disponible y auditoría válida.
+- Diciembre: 293665400 centavos, suma semanal igual, 20 contratos únicos no repetidos. Metas Dirección 504961500 y 54216000 centavos.
+- Primera actualización automática observada en el horario del cron (sin solicitar revalidación manual); falta revisar al menos otro ciclo y, si es necesario, el log privado. No se ha cambiado producción, Power Automate ni el cron previo. No autoriza corte todavía.
