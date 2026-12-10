@@ -70,7 +70,7 @@ def patch_app(s):
     s=edit_function(s,"obtenerContratosVentasMes",lambda b:"function obtenerContratosVentasMes(mes) {\n  return obtenerContratosVentas(mes);\n}")
     s=edit_function(s,"obtenerUnidadesVenta",lambda b:once(b,'  return obtenerMontoVenta(item) > 0 ? 1 : 0;','  // Un monto positivo no acredita una unidad vendida.\n  return 0;'))
     s=edit_function(s,"renderTablaVentasAsesor",lambda b:once(b,'<td>${formatoNumero(fila.unidades)}</td>','<td>${fila.unidades > 0 || fila.total === 0 ? formatoNumero(fila.unidades) : "—"}</td>'))
-    s=edit_function(s,"claveContratoModalidadDashboard",lambda b:once(b,'.replace(/\\s+/g, " ");','.replace(/\\s+/g, " ").replace(/(\\d)[ -]+AF$/D, "$1AF");'.replace("/D,", "/,")))
+    s=edit_function(s,"claveContratoModalidadDashboard",lambda b:once(b,'.replace(/\\s+/g, " ");','.replace(/\\s+/g, " ").replace(/(\\d)[ -]+AF$/, "$1AF");'))
     def contracts(b):
         b=once(b,"    .sort((a, b) => Number(b.id || 0) - Number(a.id || 0));",
                   '    .sort((a, b) => String(b.fechaContrato || "").localeCompare(String(a.fechaContrato || "")) || String(a.id).localeCompare(String(b.id)));')
