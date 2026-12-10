@@ -61,6 +61,7 @@ function jaIngresos(callable $get):array{
         }
         $out[$year]=['carpeta'=>(string)$year,'meses'=>$months];
     }
+    if(!isset($out[2026]))throw new RuntimeException('CARPETA_2026_NO_LOCALIZADA');
     ksort($out,SORT_NUMERIC);return $out;
 }
 function jaCatalogo(callable $get):array{
@@ -115,7 +116,7 @@ function jaAuditVentas(string $file,int $year,string $asOf):array{
             $status=['cacheDisponible'=>false,'estado'=>'PENDIENTE_ARCHIVO_O_CAPTURA'];
             if($key>$asOf){$months[$key]=$status+['motivo'=>'MES_FUTURO'];continue;}
             if(count($matching)!==1){$months[$key]=$status+['motivo'=>count($matching)>1?'HOJAS_DUPLICADAS':'HOJA_AUSENTE'];continue;}
-            $rows=[];$keys=[];$sum=0;$weeks=0;$summary=false;$header=false;$diff=0;
+            $rows=[];$keys=[];$sum=0;$weeks=0;$summary=false;$header=false;$categories=false;$diff=0;
             try{
                 foreach(hsRows($z,$matching[0],$ss) as [$rn,$v,$form]){
                     if($rn===2){
@@ -126,10 +127,17 @@ function jaAuditVentas(string $file,int $year,string $asOf):array{
                             throw new RuntimeException('ESTRUCTURA_MENSUAL_NO_VALIDADA');
                         $header=true;continue;
                     }
+                    if($rn===3){
+                        if(veNorm($v[7]??'')!=='AF'||veNorm($v[8]??'')!=='CH'||
+                           !in_array(veNorm($v[9]??''),['JARDIN','JARDÍN','UI','PROPIEDAD'],true)||
+                           veNorm($v[15]??'')!=='NICHO')
+                            throw new RuntimeException('CATEGORIAS_MENSUALES_NO_VALIDADAS');
+                        $categories=true;continue;
+                    }
                     if($rn<4)continue;
                     $label=trim((string)($v[0]??''));$upper=veNorm($label);$g=veImporteContrato($v[6]??null);
                     if($upper==='TOTAL'||($upper===''&&$g!==null&&$rows&&$g===$sum)){
-                        if(!$header||$g===null||$g!==$sum)throw new RuntimeException('TOTAL_MENSUAL_NO_CONCILIADO');
+                        if(!$header||!$categories||$g===null||$g!==$sum)throw new RuntimeException('TOTAL_MENSUAL_NO_CONCILIADO');
                         $summary=true;break;
                     }
                     if(in_array($upper,['YA CON DEPOSITO','SOLICITUDES FIRMADAS'],true))break;
