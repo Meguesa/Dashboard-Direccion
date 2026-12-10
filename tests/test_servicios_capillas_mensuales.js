@@ -109,3 +109,41 @@ estado.datos.serviciosCapillasDirectosVerificados=false;
 api.mostrarEstado(estado,["2026-11"]);
 assert.equal(avisoCapillas,null,"no agregar avisos a periodos históricos");
 console.log("PASS: aviso informativo oculto, advertencia de error conservada y sin espacio residual.");
+
+
+ // Regresión comercial: conservar importes sin alterar estados, histórico ni Parque.
+const importes = [[59500,59500],[41300,43400],[34050,36150],[41300,43400],[30875,37875]];
+const monetarios = ops.slice(0,5).map((x,i)=>api.transformar({
+  ...x, fields:{...x.fields,field_12:importes[i][0],field_27:importes[i][1]}
+},now));
+const parque = {...oldBI[3],previsionUsoInmediato:"USO INMEDIATO",precioTotalServicio:12500,asesor:"PARQUE"};
+const historico = {...oldBI[2],previsionUsoInmediato:"USO INMEDIATO",precioVenta:7000,asesor:"HISTORICO"};
+const fusion = api.fusionar([oldBI[0],oldBI[1],historico,parque],monetarios,now);
+assert.equal(fusion.registrados,mix.registrados);
+assert.equal(fusion.iniciados,mix.iniciados);
+assert.equal(fusion.programados.length,mix.programados.length);
+assert.equal(fusion.pendientes.length,mix.pendientes.length);
+assert.equal(fusion.servicios.find(x=>x.origen==="Parque"),parque);
+assert.equal(fusion.servicios.find(x=>x.mes==="2026-11"),historico);
+assert.equal(monetarios[1].precioVenta,41300);
+assert.equal(monetarios[1].precioTotalServicio,43400);
+assert.equal(api.transformar(ops[0],now).precioVenta,null);
+assert.equal(api.transformar({...ops[0],fields:{...ops[0].fields,field_12:0}},now).precioVenta,0);
+// Ejecutar las funciones comerciales reales, no duplicar la fórmula en la prueba.
+const nombres=["sumarVentasUiPeriodo","calcularVentasUiPorResponsable","obtenerServiciosUsoInmediatoBiServicios","esServicioUsoInmediatoBiServicios","obtenerAsesorServicioUi","obtenerMontoServicioUi","obtenerMontoServicioUiCapillas","obtenerCampoFlexible","obtenerNumeroCampoFlexible","obtenerOrigenServicio","normalizarTexto","normalizarClaveComparacion","redondear2"];
+const funciones=nombres.map(n=>{
+  const inicio=repoApp.indexOf("function "+n+"(");
+  assert.ok(inicio>=0,n);
+  const fin=repoApp.indexOf("\n}",inicio);
+  assert.ok(fin>inicio,n);
+  return repoApp.slice(inicio,fin+2);
+}).join("\n");
+const ventasCtx={state:{datos:{servicios:fusion.servicios}},coincidePeriodoServicio:(s,m)=>s.mes===m};
+vm.createContext(ventasCtx);
+vm.runInContext(funciones,ventasCtx);
+assert.equal(ventasCtx.sumarVentasUiPeriodo("2026-12"),188650);
+assert.equal(ventasCtx.sumarVentasUiPeriodo("2026-11"),7000);
+const porAsesor=ventasCtx.calcularVentasUiPorResponsable("2026-12");
+assert.equal(porAsesor.find(x=>x.responsable==="ASESOR").montoUiCapillas,176150);
+assert.equal(porAsesor.find(x=>x.responsable==="PARQUE").montoUiParque,12500);
+console.log("PASS: UI comercial usa precio de venta Capillas, total Parque, excluye Previsión y preserva histórico.");
