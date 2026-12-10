@@ -1,0 +1,3 @@
+Publicacion puntual de importes UI Capillas autorizada el 2026-12-10.
+PR #39: las tres validaciones completadas exitosamente.
+Publicar exclusivamente el nuevo helper de Capillas con los campos precioVenta y precioTotalServicio, y conmutar la referencia del index tras respaldo y verificacion. No publicar el paquete Excel completo ni modificar fuentes, permisos, motores, datos o demas modulos.
