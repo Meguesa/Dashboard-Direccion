@@ -115,6 +115,9 @@ def patch_app(s):
   return {filas:filas.filter(f=>f.unidades>0),unidadesTotales,filasSinUnidades,filasInconsistentes,
     montoSinDesglose:redondear2(montoSinDesglose)};
 }''')
+    # Preserve array contracts for expandable advisor rows.
+    s=edit_function(s,"calcularVentasPorTipoServicio",lambda b:once(b,"return calcularTiposServicioDesdeVentas(obtenerVentasPorAsesorBase(mes));","return calcularTiposServicioDesdeVentas(obtenerVentasPorAsesorBase(mes)).filas;"))
+    s=edit_function(s,"calcularVentasPorTipoServicioPorAsesor",lambda b:once(b,"return calcularTiposServicioDesdeVentas(ventasAsesor);","return calcularTiposServicioDesdeVentas(ventasAsesor).filas;"))
     s=edit_function(s,"renderTablaVentasTipoServicio",lambda b:'''function renderTablaVentasTipoServicio(mes) {
   const tbody=document.getElementById("tablaVentasTipoServicioBody");
   if(!tbody)return;
