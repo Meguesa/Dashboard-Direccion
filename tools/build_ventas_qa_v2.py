@@ -108,8 +108,11 @@ def patch_yoy(s):
     texto("yoyVentasAnteriorLabel",prior+" (mes completo)");
     texto("yoyVentasAnterior",ref?moneda(ref.prevision+ref.ui):"Información no disponible");
     texto("yoyVentasAnteriorDetail",ref?"Previsión "+moneda(ref.prevision)+" + UI comercial "+moneda(ref.ui):"Sin referencia mensual verificada");
-    texto("yoyVentasVariation","No comparable");
-    texto("yoyVentasVariationDetail","Se requiere el mismo corte y criterio UI en ambos años.");
+    texto("yoyVentasVariacion","No comparable");
+    texto("yoyVentasVariacionDetail","Se requiere el mismo corte y criterio UI en ambos años.");
+    const card=document.getElementById("yoyVentasVariacionCard");
+    card?.classList.remove("is-positive","is-negative");
+    card?.classList.add("is-neutral");
   }'''
     if "function obtenerPeriodoComparacionCapillas(" not in s:
         raise RuntimeError("Production Capillas comparator missing")
