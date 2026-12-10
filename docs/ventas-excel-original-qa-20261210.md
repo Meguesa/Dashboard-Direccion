@@ -74,3 +74,57 @@ QA usa el resumen comercial UI, que difiere en 89,350.00 del criterio operativo 
 - Comparativo 2025: mostrar referencia mensual completa diferenciando UI comercial de UI operativo, sin variación engañosa. Detalle original de años anteriores y equivalencia diaria no acreditados.
 - Revalidación manual en QA con CSRF de sesión; **no** equivale a cron privado de 15 minutos. No modificar cron, Power Automate, permisos o archivos productivos.
 - Validar construcción, simulación y regresiones automatizadas. Solo después instalar una URL QA V2 independiente a partir de los activos reales, con hashes y prueba de autenticación. No hacer merge ni publicación productiva del PR.
+
+## Validación visual real QA V2 y producción (10/12/2026, 14:01 y 13:57 Monterrey)
+
+QA V2 publicado por workflow 48629896531, con aviso "12/12 meses validados". Se inspeccionaron ambas páginas autenticadas con diciembre seleccionado. Prueba de aceptación de Ventas del mes: **aprobada**.
+
+| Indicador | Producción | QA V2 |
+| --- | ---: | ---: |
+| Previsión | 2,976,462.00 | 2,936,654.00 |
+| UI | 395,986.00 | 395,986.00 |
+| Ventas totales | 3,372,448.00 | 3,332,640.00 |
+| Meta Previsión | 5,049,615.00 | 5,049,615.00 |
+| Meta UI | 542,160.00 | 542,160.00 |
+| Contratos | 12 | 20 |
+| Modalidad UI / Previsión / sin clasificar (contratos) | 4 / 0 / 8 | 8 / 0 / 12 |
+| Capillas | 17 | 17 |
+| Parque | 12 | 12 |
+| Servicios recientes Capillas (UI / Previsión) | 11 / 6 | 11 / 6 |
+| Ingresos | 2,077,930.10 | 2,088,730.10 |
+| Egresos | 1,881,480.75 | 1,889,830.68 |
+| Flujo neto | 196,449.35 | 198,899.42 |
+
+Las tablas UI por responsable coinciden; hay 11 UI Capillas por 395,986.00 y 4 UI Parque mostrados con importe cero, pendiente acreditar importe Parque en origen; no confundir conteo con valor. Las cifras financieras de ambas pestañas corresponden a distintas horas de carga (14:01 vs 13:57); no certificar igualdad de Ingresos/Egresos hasta comparar el mismo corte. No se alteró su lógica ni sus fuentes.
+
+### Auditoría independiente de archivos guardados en SharePoint
+
+Versiones descargadas con acceso delegado: Ventas 2026.xlsx 20:00:35 UTC; CONTRATOS.xlsx 20:02:34 UTC. Se leyeron los valores guardados, sin recalcular ni escribir en los libros.
+
+| Mes | Columna G original, MXN | Diferencia suma filas vs G | Diferencia semanas B:F vs G | Asesores con monto positivo sin unidades |
+| --- | ---: | ---: | ---: | ---: |
+| Enero | 6,275,702.00 | 0 | 0 | 0 |
+| Febrero | 5,385,960.75 | 0 | 0 | 0 |
+| Marzo | 7,128,360.00 | 0 | -4,302.00 | 0 |
+| Abril | 6,742,668.00 | 0 | 0 | 0 |
+| Mayo | 7,423,115.44 | 0 | 0 | 0 |
+| Junio | 8,090,699.60 | 0 | 0 | 0 |
+| Julio | 7,363,638.00 | 0 | 0 | 0 |
+| Agosto | 7,320,112.00 | 0 | 0 | 0 |
+| Septiembre | 9,869,734.00 | 0 | 0 | 0 |
+| Octubre | 5,698,224.00 | 0 | 0 | 5 |
+| Noviembre | 9,785,931.00 | 0 | 0 | 1 |
+| Diciembre | 2,936,654.00 | 0 | 0 | 14 |
+| Total | 84,020,798.79 | 0 | -4,302.00 | 20 filas |
+
+Los 12 totales mensuales de DASHBOARD Comercial coinciden con columna G. No se encontraron asesores duplicados en el control mensual original. Se conserva la advertencia de marzo (no forzar diferencia semanal a cero), y la falta de unidades de octubre a diciembre.
+
+### Tickets nominales e histórico
+
+Diciembre: hojas originales confirman LOTES 2 contratos por 238,120.00 (uno TS Platino, otro TSC Platino); CHURUBUSCO 10 por 361,294.20; AGUA FRIA 8 por 300,919.06 (incluye 1 renta de capilla). Los 1,220 registros de la hoja auxiliar CONTRACTOS DASHBOARD mapean LOTES a Propiedades, CHURUBUSCO a Servicios_CH y AGUA FRIA a Servicios_AF, con una unidad. El indicador productivo de propiedades 119,060.00 incluye TS/TSC; el ticket servicios 36,129.42 excluye los ocho faltantes AF. Bajo el mismo criterio nominal por hoja y una unidad por expediente (sin confirmar vigencia), los resultados serían LOTES 119,060.00 y servicios CH+AF 36,789.63. No afirmar que TS/TSC son propiedades puras, ni decidir exclusión de renta/cancelaciones sin criterio comercial confirmado. Mantener tickets QA no disponibles hasta definir etiqueta/criterio.
+
+La hoja PPTO PREVISIÓN 2026 contiene 12 referencias mensuales 2025 (total 74,659,400.00 de Previsión) y UI contiene los 12 totales mensuales 2025. No se encontró un libro Ventas 2025.xlsx mediante búsqueda indexada en Comercial; esto no acredita su inexistencia. En CONTRATOS original, LOTES registra filas con fecha 2025 válida enero-agosto y cuatro en septiembre; CHURUBUSCO enero-agosto y una en octubre; AGUA FRIA los 12 meses. No certificar detalle contractual 2025 ni comparativo diario completo. Mantener la referencia mensual explícita y no calcular variación no comparable.
+
+### Siguiente fase de automatización
+
+El cron versionado dashboard_excel_cron.php invoca hsRun() y egRun(), pero no veRun(). El motor Ventas instalado 20261113-metas-manuales-3 ya ofrece veRun(false) con lock exclusivo, verificación eTag y escritura de snapshots; su versión conserva fuente productiva sin cambios. Antes de habilitar, verificar cron real de cPanel, ruta y binario PHP, equivalencia de motor/caché usados por QA. No confundir el refresco de interfaz de 15 minutos con regeneración de snapshot en servidor. Programar un proceso independiente de Ventas en QA cada 15 minutos, observar al menos dos ciclos y comprobar ausencia de regresiones, sin editar Ingresos/Egresos ni publicar corte. Producción y Power Automate siguen sin cambios.
