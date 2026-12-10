@@ -7,6 +7,7 @@ import hashlib
 import re
 import sys
 import build_ventas_qa_v5 as qa
+from quitar_banner_ventas_produccion import remove_banner
 
 ROOT=Path(__file__).resolve().parents[1]
 REL=ROOT/"release"/"ventas-produccion"
@@ -67,6 +68,7 @@ if (!vpPuedeLeerVentas()) {http_response_code(403); exit('Acceso no autorizado a
     p=one(p,'<script>window.VENTAS_QA_CSRF=<?=json_encode($_SESSION[\'ventas_excel_qa_csrf\'],JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT)?>;</script>\n','')
     for k in ("app","graph","yoy","reader"):
         p=one(p,qa.NAMES[k]+"?v="+qa.VERSION,NAMES[k]+"?v="+VERSION)
+    p=remove_banner(p.encode("utf-8")).decode("utf-8")
     put(out,DIRECT,p)
     app=read(q/qa.NAMES["app"])
     app=app.replace("dashboardVentasDirectasQaV5","dashboardVentasExcelProduccion20261210")
