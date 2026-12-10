@@ -1,0 +1,1 @@
+Publicar únicamente QA V5 independiente, con pruebas 48653037315 exitosas. Integración de manifiestos anuales 2027+ y legado validado 2026; metas nuevas no disponibles hasta presupuesto verificado. Mantener todos los activos productivos, QA V4, cron y motores intactos. No hacer merge ni deshabilitar Power Automate.
