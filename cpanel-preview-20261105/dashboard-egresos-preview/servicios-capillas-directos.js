@@ -84,6 +84,9 @@
       tipoServicio: tipo,
       asesor: String(c.field_11 || "").trim(),
       responsable: String(c.field_11 || "").trim(),
+      // Importes originales de Eventos Capillas; UI comercial usa precioVenta.
+      precioVenta: c.field_12 ?? null,
+      precioTotalServicio: c.field_27 ?? null,
       estadoDirectoMensual: estado,
       sinFechaConfirmada: pendienteFecha,
       agendaSinVelacion: sinVelacion
