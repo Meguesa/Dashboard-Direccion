@@ -264,7 +264,70 @@ function jaRun():array{
             return strcmp($ta,$tb)?:($b<=>$a);
         });
         if(!$ready)return ['estado'=>'PENDIENTE_NUEVO_EJERCICIO','ejercicioActual'=>$year,'archivosDetectados'=>array_keys($books)];
-        $y=$ready[0];return jaProcess($y,$books[$y],$token,$asOf);
+        $y=$ready[0];return jaProcess($y,$books[$y],$token,min($asOf,sprintf('%04d-12',$y)));
     }catch(Throwable $e){return ['estado'=>'INCIDENCIA_CATALOGO','error'=>'NO_SE_PUDO_CERTIFICAR_CATALOGO_VENTAS'];}
     finally{flock($lock,LOCK_UN);fclose($lock);}
+}
+
+/** Read-only QA API. Historical years keep separate freshness and status. */
+function jaReadValidated(int $year):array{
+    jaYear($year);
+    $s=hsRead(jaStateName($year));$data=hsRead(jaSnapshotName($year));
+    $stamp=strtotime((string)($s['verificadoUTC']??''));
+    $now=jaFecha();$active=(int)$now->format('Y')===$year||
+        (int)$now->modify('-1 month')->format('Y')===$year;
+    $ttl=$active?1800:86400;
+    if(!in_array($s['estado']??null,['AUDITADO','SIN_CAMBIOS'],true)||$stamp===false||
+       $stamp>time()||time()-$stamp>$ttl||
+       ($data['build']??null)!==JJP_ANUAL_BUILD||($data['anio']??null)!==$year||
+       !is_string($data['version']??null)||!preg_match('/^[a-f0-9]{64}$/D',$data['version'])||
+       ($s['version']??null)!==$data['version']||!is_array($data['meses']??null))
+        throw new RuntimeException('EJERCICIO_SIN_SNAPSHOT_VALIDADO_O_VENCIDO');
+    return [$s,$data];
+}
+function jaManifest(int $year):array{
+    jaYear($year);
+    try{[$s,$data]=jaReadValidated($year);}
+    catch(RuntimeException $e){
+        return ['validado'=>false,'anio'=>$year,'build'=>JJP_ANUAL_BUILD,
+            'fuente'=>'EXCEL_ORIGINAL_VENTAS','biVentas'=>false,'soloLectura'=>true,
+            'estado'=>'PENDIENTE_O_INCIDENCIA','meses'=>[]];
+    }
+    return ['validado'=>true,'anio'=>$year,'build'=>JJP_ANUAL_BUILD,'version'=>$data['version'],
+        'verificadoUTC'=>$s['verificadoUTC'],'fuente'=>'EXCEL_ORIGINAL_VENTAS',
+        'biVentas'=>false,'soloLectura'=>true,'meses'=>$data['meses']];
+}
+function jaDetail(string $month):array{
+    if(!preg_match('/^(20\d{2})-(0[1-9]|1[0-2])$/D',$month,$m))throw new InvalidArgumentException('MES_INVALIDO');
+    [$s,$d]=jaReadValidated((int)$m[1]);$stats=$d['meses'][$month]??[];
+    if(empty($stats['cacheDisponible'])||empty($stats['auditoria']['validado']))throw new RuntimeException('MES_NO_VALIDADO');
+    $sales=array_values(array_filter($d['ventas']??[],fn($r)=>($r['mes']??null)===$month));
+    $contracts=array_values(array_filter($d['contratos']??[],fn($r)=>($r['mes']??null)===$month));
+    $seen=[];$amount=0;
+    foreach($sales as $r){
+        $id=$r['id']??'';$v=$r['montoVenta']??null;
+        if(!$id||isset($seen[$id])||!is_numeric($v)||$v<0||($r['fuente']??null)!=='Ventas '.$m[1])
+            throw new RuntimeException('REGISTRO_NO_VALIDADO');
+        $seen[$id]=true;$amount+=(int)round($v*100);
+    }
+    foreach($contracts as $r){
+        $id=$r['id']??'';
+        if(!$id||isset($seen[$id])||($r['aportaTotalComercial']??null)!==false||
+           !array_key_exists('montoVenta',$r)||$r['montoVenta']!==null||
+           !array_key_exists('total',$r)||$r['total']!==null)
+            throw new RuntimeException('CONTRATO_NO_VALIDADO');
+        $seen[$id]=true;
+    }
+    if(count($sales)!==($stats['auditoria']['registros']??null)||
+       $amount!==($stats['auditoria']['ventasCentavos']??null)||
+       count($contracts)!==($stats['contratosUnicosNoRepetidos']??null))
+        throw new RuntimeException('DETALLE_NO_CONCILIADO');
+    // Same allowlist as the current authenticated sales view, no raw XLSX.
+    $keys=array_flip(['id','mes','fecha','fechaContrato','fuente','fuenteOrigen','tipoRegistro',
+        'hojaOrigen','numeroContrato','referencia','cliente','tipoServicio','estadoFuente',
+        'importeContrato','montoVenta','total','aportaTotalComercial','ventaVigenteConfirmada','integridad']);
+    $contracts=array_map(fn($r)=>array_intersect_key($r,$keys),$contracts);
+    return ['validado'=>true,'mes'=>$month,'version'=>$d['version'],'fuente'=>'EXCEL_ORIGINAL_VENTAS',
+        'auditoria'=>$stats['auditoria'],'contratosUnicosNoRepetidos'=>count($contracts),
+        'noSumarContratos'=>true,'ventas'=>$sales,'contratos'=>$contracts];
 }
