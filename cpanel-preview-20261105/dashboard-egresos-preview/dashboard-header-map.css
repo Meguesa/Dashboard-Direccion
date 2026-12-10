@@ -143,3 +143,9 @@ body.dashboard-portal-page .dashboard-portal-toolbar .account-trigger svg {
     font-size: 11px;
   }
 }
+
+body.dashboard-portal-page .dashboard-portal-title::before { width: 52px; height: 52px; flex: 0 0 52px; }
+.dashboard-portal-back:focus-visible { outline: 3px solid #225b8a; outline-offset: 2px; }
+@media (max-width: 720px) {
+  body.dashboard-portal-page .dashboard-portal-title::before { width: 36px; height: 36px; flex-basis: 36px; }
+}

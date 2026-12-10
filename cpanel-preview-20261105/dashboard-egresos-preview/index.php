@@ -274,22 +274,22 @@ document.addEventListener('DOMContentLoaded',()=>{
 
         <article class="card kpi-card" data-page="ventas" role="button" tabindex="0">
           <div class="kpi-label">Monto total ventas</div>
-          <div id="kpiVentas" class="kpi-value">$0.00</div>
+          <div id="kpiVentas" class="kpi-value">Cargando…</div>
         </article>
 
         <article class="card kpi-card" data-page="marketing" role="button" tabindex="0">
           <div class="kpi-label">Ventas generadas MKT</div>
-          <div id="kpiMarketingVentas" class="kpi-value">$0.00</div>
+          <div id="kpiMarketingVentas" class="kpi-value">Cargando…</div>
         </article>
 
         <article class="card kpi-card" data-page="serviciosCapillas" role="button" tabindex="0">
           <div class="kpi-label">Servicios Capillas</div>
-          <div id="kpiServiciosCapillas" class="kpi-value">0</div>
+          <div id="kpiServiciosCapillas" class="kpi-value">Cargando…</div>
         </article>
 
         <article class="card kpi-card" data-page="serviciosParque" role="button" tabindex="0">
           <div class="kpi-label">Servicios Parque</div>
-          <div id="kpiServiciosParque" class="kpi-value">0</div>
+          <div id="kpiServiciosParque" class="kpi-value">Cargando…</div>
         </article>
       </section>
 
