@@ -120,7 +120,7 @@ function veAuditContracts(callable $read):array {
             }
             if(!$candidates)continue;
             $month=$candidates[0];
-            if(count($valid)!==1||count(array_unique($candidates))!==1){
+            if(count($valid)!==1||count($candidates)!==1){
                 if($code!=='')veIssue($issues,$month,$sheet,'fecha_ausente_invalida_o_ambigua');
                 continue;
             }
