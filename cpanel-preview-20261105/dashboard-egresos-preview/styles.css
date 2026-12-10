@@ -5758,3 +5758,28 @@ body.dashboard-portal-page #fullRefreshButton[aria-busy="true"] {
     font-size: 11px;
   }
 }
+
+
+/* Modalidad UI / Previsión: únicamente las dos tablas de detalle. */
+.detail-table-ventas-contratos { min-width: 650px !important; }
+.detail-table-ventas-contratos th:nth-child(1),
+.detail-table-ventas-contratos td:nth-child(1) { width: 22% !important; }
+.detail-table-ventas-contratos th:nth-child(2),
+.detail-table-ventas-contratos td:nth-child(2) { width: 24% !important; }
+.detail-table-ventas-contratos th:nth-child(3),
+.detail-table-ventas-contratos td:nth-child(3) { width: 26% !important; }
+.detail-table-ventas-contratos th:nth-child(4),
+.detail-table-ventas-contratos td:nth-child(4) {
+  width: 13% !important; text-align: center; white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.detail-table-ventas-contratos th:nth-child(5),
+.detail-table-ventas-contratos td:nth-child(5) {
+  width: 15% !important; text-align: right; white-space: nowrap !important;
+}
+.tabla-servicios-recientes-capillas { min-width: 730px !important; }
+.tabla-servicios-recientes-capillas .col-servicio-modalidad { width: 105px !important; }
+.tabla-servicios-recientes-capillas th:nth-child(6),
+.tabla-servicios-recientes-capillas td:nth-child(6) {
+  white-space: normal !important; text-align: center !important; overflow-wrap: anywhere;
+}
