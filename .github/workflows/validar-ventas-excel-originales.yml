@@ -5,7 +5,9 @@ on:
       - 'qa/ventas-excel-directo/**'
       - 'tests/test_ventas_excel_qa.php'
       - 'tests/test_ventas_qa_v2.cjs'
+      - 'tests/test_ventas_qa_v3.cjs'
       - 'tools/build_ventas_qa_v2.py'
+      - 'tools/build_ventas_qa_v3.py'
       - '.github/workflows/validar-ventas-excel-originales.yml'
   workflow_dispatch:
 permissions:
@@ -91,3 +93,17 @@ jobs:
           node tests/test_ventas_qa_v2.cjs /tmp/ventas-v2-release
           node tests/test_servicios_capillas_mensuales.js
           echo 'Construcción QA verificada sin publicar ni alterar los activos de entrada.' >> "$GITHUB_STEP_SUMMARY"
+
+
+      - name: Construir QA V3 y probar tickets y comparativos
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v3-release
+          python -m py_compile tools/build_ventas_qa_v3.py
+          python tools/build_ventas_qa_v3.py /tmp/ventas-v2-original /tmp/ventas-v3-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v3-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v3-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v3-release/ventas-dashboard-qa-v3.php
+          node tests/test_ventas_qa_v3.cjs /tmp/ventas-v3-release
+          echo 'QA V3: tickets nominales y comparativo comercial validados; sin cambios productivos.' >> "$GITHUB_STEP_SUMMARY"
