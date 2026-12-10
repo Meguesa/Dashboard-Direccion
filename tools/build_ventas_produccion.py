@@ -62,6 +62,7 @@ if (!vpPuedeLeerVentas()) {http_response_code(403); exit('Acceso no autorizado a
     p=one(p,'<title>QA V5 Ventas Excel | Dashboard de Dirección</title>','<title>Dashboard de Dirección | Portal Interno JdJP</title>')
     p=one(p,'<div style="padding:12px 20px;border:1px solid #b68c31;background:#fff8e3;color:#593f16">','<div style="padding:10px 20px;border-bottom:1px solid #d8e2de;color:inherit;font-size:13px">')
     p=one(p,'QA V5 · Ventas Excel multianual · Producción intacta','Ventas · Excel originales · 2026 en adelante')
+    p=one(p,'<p id="ventasQaV5Estado">Validando Excel...</p>', '<p id="ventasQaV5Estado">Validando Excel...</p><?php if (($cronEstado=vpEstadoCronVentas())!==\'\'): ?><p><?=htmlspecialchars($cronEstado,ENT_QUOTES,\'UTF-8\')?></p><?php endif; ?>')
     p=one(p,'  <button id="ventasQaV5Revalidar" type="button">Revalidar Excel 2026 / Graph</button>\n  <a href="./">Regresar a producción</a>','  <a href="./?historico=1">Consultar detalle anterior a 2026 (fuente histórica BI)</a>')
     p=one(p,'<script>window.VENTAS_QA_CSRF=<?=json_encode($_SESSION[\'ventas_excel_qa_csrf\'],JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT)?>;</script>\n','')
     for k in ("app","graph","yoy","reader"):
