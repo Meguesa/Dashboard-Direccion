@@ -1,0 +1,1 @@
+Publicar únicamente los archivos nuevos de preparación anual QA. CI 48650319935 exitosa. No modificar archivos productivos, fuentes SharePoint, cron, motor existente, Power Automate ni QA V4. Verificar acceso privado y autenticación.
