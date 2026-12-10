@@ -1,0 +1,3 @@
+Publicación puntual solicitada 2026-12-10, PR #40 con cinco validaciones exitosas.
+Agregar las columnas Modalidad en contratos y servicios recientes, y estado del desglose comercial faltante/parcial.
+No modificar las fuentes de Ventas, los importes, metas, conteos, motores ni autenticación. Respaldar y verificar activos productivos; cancelar si el contexto no coincide.
