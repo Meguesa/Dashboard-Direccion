@@ -4,6 +4,8 @@ on:
     paths:
       - 'qa/ventas-excel-directo/**'
       - 'tests/test_ventas_excel_qa.php'
+      - 'tests/test_ventas_qa_v2.cjs'
+      - 'tools/build_ventas_qa_v2.py'
       - '.github/workflows/validar-ventas-excel-originales.yml'
   workflow_dispatch:
 permissions:
@@ -51,3 +53,41 @@ jobs:
           php -l qa/ventas-excel-directo/ventas-excel-auditoria-20261210.php
           php tests/test_ventas_excel_qa.php /tmp/ventas-qa-fixture.xlsx
           echo 'QA solo lectura: no se despliega ni se modifica el Excel.' >> "$GITHUB_STEP_SUMMARY"
+
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Construir y validar QA V2 desde una simulación del Dashboard vigente
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v2-original /tmp/ventas-v2-release
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          src=Path('cpanel-preview-20261105/dashboard-egresos-preview')
+          inp=Path('/tmp/ventas-v2-original')
+          mapping={'app.js':'app-modalidad-ventas-capillas-20261210-v1.js','graph.js':'graph-servicios-capillas-mensual-20261203-v1.js','dashboard-yoy-comparison.js':'dashboard-yoy-comparison-capillas-20261203-v1.js'}
+          for old,new in mapping.items():
+              shutil.copyfile(src/old,inp/new)
+          s=(src/'index.php').read_text()
+          for old,new in mapping.items():
+              if old.startswith('dashboard-yoy'):
+                  continue
+              assert s.count('src="'+old+'?')==1,old
+              s=s.replace('src="'+old+'?', 'src="'+new+'?')
+          s=s.replace('src="servicios-capillas-directos.js?', 'src="servicios-capillas-directos-20261210-ui-v4.js?')
+          s=s.replace('href="styles.css?', 'href="styles-modalidad-ventas-capillas-20261210-v1.css?')
+          s=s.replace('</body>', '<script id="dashboardYoyComparisonScript" src="dashboard-yoy-comparison-capillas-20261203-v1.js?v=20261203-yoy-capillas-local-v1"></script>\n</body>')
+          (inp/'index.php').write_text(s)
+          PY
+          sha256sum /tmp/ventas-v2-original/* >/tmp/ventas-v2-original.sha
+          python -m py_compile tools/build_ventas_qa_v2.py
+          python tools/build_ventas_qa_v2.py /tmp/ventas-v2-original /tmp/ventas-v2-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v2-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v2-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v2-release/ventas-dashboard-qa-v2.php
+          node tests/test_ventas_qa_v2.cjs /tmp/ventas-v2-release
+          node tests/test_servicios_capillas_mensuales.js
+          echo 'Construcción QA verificada sin publicar ni alterar los activos de entrada.' >> "$GITHUB_STEP_SUMMARY"
