@@ -7,9 +7,11 @@ on:
       - 'tests/test_ventas_qa_v2.cjs'
       - 'tests/test_ventas_qa_v3.cjs'
       - 'tests/test_ventas_qa_v4.cjs'
+      - 'tests/test_ventas_qa_v5.cjs'
       - 'tools/build_ventas_qa_v2.py'
       - 'tools/build_ventas_qa_v3.py'
       - 'tools/build_ventas_qa_v4.py'
+      - 'tools/build_ventas_qa_v5.py'
       - '.github/workflows/validar-ventas-excel-originales.yml'
   workflow_dispatch:
 permissions:
@@ -123,3 +125,16 @@ jobs:
           php -l /tmp/ventas-v4-release/ventas-dashboard-qa-v4.php
           node tests/test_ventas_qa_v4.cjs /tmp/ventas-v4-release
           echo 'QA V4: categorías sin doble conteo y estimaciones identificadas; sin cambios productivos.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Construir QA V5 y verificar transición anual independiente
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v5-release
+          python -m py_compile tools/build_ventas_qa_v5.py
+          python tools/build_ventas_qa_v5.py /tmp/ventas-v2-original /tmp/ventas-v5-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v5-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v5-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v5-release/ventas-dashboard-qa-v5.php
+          node tests/test_ventas_qa_v5.cjs /tmp/ventas-v5-release
+          echo 'QA V5: transición 2026/2027 probada sin alterar producción.' >> "$GITHUB_STEP_SUMMARY"
