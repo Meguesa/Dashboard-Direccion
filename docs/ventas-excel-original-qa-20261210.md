@@ -44,3 +44,33 @@ La diferencia de 39,808.00 en cada granularidad de BI se explica por la misma cl
 **Metas separadas:** el lector instalado obtiene 7,600,000.00 de metas por asesor (3 asesores/grupos sin meta). La lista productiva BI_Metas_Ventas, fuente Presupuesto ventas 2026, registra 5,049,615.00 Previsión y 542,160.00 UI (total 5,591,775.00). No sustituir las metas Dirección por el acumulado de asesores. La meta presupuestal directa debe reconciliarse con estas cifras antes del corte. El KPI UI productivo permanece con su regla operativa actual y no se sustituye por el resumen comercial UI sin equivalencia acreditada.
 
 **Siguiente fase:** reutilizar el snapshot privado ya generado, evaluar la vista visual aislada anterior y preparar una nueva QA basada en main vigente, no fusionar la antigua rama completa. La normalización AF se limita a la variante comprobada de sufijo; modalidad sin evidencia sigue sin clasificar. El motor no necesita permisos más amplios para los dos libros 2026. Pendientes: meses cerrados, histórico 2025, metas Dirección, detalle de unidades, QA visual y frescura del cron de 15 minutos. No se modifica producción.
+
+## Comparación de las dos páginas autenticadas (10/12/2026, 13:27 Monterrey)
+
+Se verificó diciembre en ambas pestañas. El QA de noviembre no es apto para corte: usa una versión de aplicación anterior a las correcciones de diciembre.
+
+| Indicador | Producción | QA antiguo |
+| --- | ---: | ---: |
+| Ingresos | 2,077,930.10 | 2,077,930.10 |
+| Egresos | 1,876,430.44 | 1,876,430.44 |
+| Flujo neto | 201,499.66 | 201,499.66 |
+| Previsión | 2,976,462.00 | 2,936,654.00 |
+| UI | 395,986.00 | 306,636.00 |
+| Tarjeta ventas totales | 3,372,448.00 | 2,936,654.00 |
+| Meta Dirección Previsión | 5,049,615.00 | 5,049,615.00 |
+| Meta Dirección UI | 542,160.00 | 542,160.00 |
+| Contratos | 12 | 20 |
+| Capillas | 17 | 16 |
+| Parque | 12 | 12 |
+
+QA usa el resumen comercial UI, que difiere en 89,350.00 del criterio operativo productivo. No reemplazar este último sin conciliación. Producción también muestra unidades inferidas (1 por fila con monto positivo); la ausencia de unidades en el Excel debe distinguirse. La comparación diaria productiva usa contratos fechados como aproximación a Previsión y no es equivalente a la columna mensual G. La referencia 2025 del Excel es un mes completo; no calcular una variación interanual contra un corte parcial o una metodología UI diferente.
+
+### QA V2 (candidato sin publicar)
+
+- Constructor `tools/build_ventas_qa_v2.py` parte de index, app, graph y comparativo actuales, con guardas de contexto. Cambia exclusivamente la ruta comercial de BI_Ventas por la API QA autenticada existente, sin instalar otro motor. Mantiene los recursos vigentes de Capillas, agenda y estilos, lógica de UI operativa y metas Dirección.
+- Lector `qa/ventas-excel-directo/ventas-qa-v2.js`: valida manifiesto, versión antes/después, filas y montos comerciales, claves y expedientes no aditivos, disponibilidad mensual, antigüedad. No usa BI_Ventas ni guarda las ventas en caché del navegador. Namespaces de caché y alertas QA separados.
+- Objetivo diciembre con el mismo corte observado: Previsión 2,936,654.00 + UI operativo 395,986.00 = 3,332,640.00. 20 contratos nominales. 17 Capillas. Metas y otros indicadores sin cambios. Es un objetivo de conciliación, no un resultado publicado.
+- Contratos: conservar valor nominal separado, modalidad explícita o referencia exacta con variante AF normalizada. No inferir previsión de ausencia de servicio. Ticket promedio queda pendiente de reconciliar categorías y unidades contractuales originales (LOTES incluye TS/TSC); no sustituir por promedio de todos los expedientes.
+- Comparativo 2025: mostrar referencia mensual completa diferenciando UI comercial de UI operativo, sin variación engañosa. Detalle original de años anteriores y equivalencia diaria no acreditados.
+- Revalidación manual en QA con CSRF de sesión; **no** equivale a cron privado de 15 minutos. No modificar cron, Power Automate, permisos o archivos productivos.
+- Validar construcción, simulación y regresiones automatizadas. Solo después instalar una URL QA V2 independiente a partir de los activos reales, con hashes y prueba de autenticación. No hacer merge ni publicación productiva del PR.
