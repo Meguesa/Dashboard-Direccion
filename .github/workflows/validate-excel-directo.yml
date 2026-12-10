@@ -54,7 +54,8 @@ jobs:
           cd deploy-excel-directo
           zip -q -r ../dashboard-excel-directo-cpanel.zip .
           cd ..
-          test "$(unzip -Z1 dashboard-excel-directo-cpanel.zip | wc -l)" -eq 30
+          test "$(unzip -Z1 dashboard-excel-directo-cpanel.zip | wc -l)" -eq 31
+          unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'servicios-capillas-directos.js'
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'index.php'
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'graph.js'
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'ingresos-historico.php'
