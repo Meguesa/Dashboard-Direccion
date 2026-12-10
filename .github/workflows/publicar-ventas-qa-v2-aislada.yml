@@ -1,0 +1,149 @@
+name: Publicar candidato Ventas QA V2 aislado (sin produccion)
+on:
+  push:
+    branches:
+      - qa/ventas-excel-original-20261210
+    paths:
+      - 'qa/ventas-excel-directo/publicar-qa-v2.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Obtener instantánea de los cuatro activos vigentes y construir QA
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${FTP_SERVER:-}" && test -n "${FTP_USERNAME:-}" && test -n "${FTP_PASSWORD:-}"
+          mkdir -p antes verificado release
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            get index.php -o antes/index.php;
+            get app-modalidad-ventas-capillas-20261210-v1.js -o antes/app-modalidad-ventas-capillas-20261210-v1.js;
+            get graph-servicios-capillas-mensual-20261203-v1.js -o antes/graph-servicios-capillas-mensual-20261203-v1.js;
+            get dashboard-yoy-comparison-capillas-20261203-v1.js -o antes/dashboard-yoy-comparison-capillas-20261203-v1.js;
+            cls -1 > verificado/nombres.txt;
+            bye;
+          "
+          for f in index.php app-modalidad-ventas-capillas-20261210-v1.js graph-servicios-capillas-mensual-20261203-v1.js dashboard-yoy-comparison-capillas-20261203-v1.js; do test -s "antes/$f"; done
+          test -s verificado/nombres.txt
+          for f in ventas-dashboard-qa-v2.php ventas-qa-v2-app.js ventas-qa-v2-graph.js ventas-qa-v2-yoy.js ventas-qa-v2.js; do
+            if grep -Fxq "$f" verificado/nombres.txt || grep -Fxq "./$f" verificado/nombres.txt; then echo "::error::Ya existe el activo QA $f. Cancelar para no sobrescribir."; exit 1; fi
+          done
+          sha256sum antes/* > antes.sha256
+          python tools/build_ventas_qa_v2.py antes release
+          sha256sum -c antes.sha256
+          (cd release && sha256sum -c manifest.sha256)
+          for f in release/*.js; do node --check "$f"; done
+          php -l release/ventas-dashboard-qa-v2.php
+          node tests/test_ventas_qa_v2.cjs release
+          node tests/test_servicios_capillas_mensuales.js
+      - name: Conservar instantánea y huellas de prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: ventas-qa-v2-verificacion-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes.sha256
+            release/manifest.sha256
+      - name: Subir únicamente los cuatro JavaScript de QA y verificar bytes
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            put release/ventas-qa-v2-app.js -o ventas-qa-v2-app.js;
+            put release/ventas-qa-v2-graph.js -o ventas-qa-v2-graph.js;
+            put release/ventas-qa-v2-yoy.js -o ventas-qa-v2-yoy.js;
+            put release/ventas-qa-v2.js -o ventas-qa-v2.js;
+            get ventas-qa-v2-app.js -o verificado/ventas-qa-v2-app.js;
+            get ventas-qa-v2-graph.js -o verificado/ventas-qa-v2-graph.js;
+            get ventas-qa-v2-yoy.js -o verificado/ventas-qa-v2-yoy.js;
+            get ventas-qa-v2.js -o verificado/ventas-qa-v2.js;
+            get index.php -o verificado/index.php;
+            get app-modalidad-ventas-capillas-20261210-v1.js -o verificado/app-modalidad-ventas-capillas-20261210-v1.js;
+            get graph-servicios-capillas-mensual-20261203-v1.js -o verificado/graph-servicios-capillas-mensual-20261203-v1.js;
+            get dashboard-yoy-comparison-capillas-20261203-v1.js -o verificado/dashboard-yoy-comparison-capillas-20261203-v1.js;
+            bye;
+          "
+          for f in ventas-qa-v2-app.js ventas-qa-v2-graph.js ventas-qa-v2-yoy.js ventas-qa-v2.js; do cmp -s "release/$f" "verificado/$f"; done
+          for f in index.php app-modalidad-ventas-capillas-20261210-v1.js graph-servicios-capillas-mensual-20261203-v1.js dashboard-yoy-comparison-capillas-20261203-v1.js; do
+            cmp -s "antes/$f" "verificado/$f" || { echo "::error::Cambio concurrente en producción. No publicar la página QA."; exit 1; }
+          done
+      - name: Publicar solamente la nueva página de pruebas
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            put release/ventas-dashboard-qa-v2.php -o ventas-dashboard-qa-v2.php;
+            get ventas-dashboard-qa-v2.php -o verificado/ventas-dashboard-qa-v2.php;
+            get index.php -o verificado/index-final.php;
+            bye;
+          "
+          cmp -s release/ventas-dashboard-qa-v2.php verificado/ventas-dashboard-qa-v2.php
+          cmp -s antes/index.php verificado/index-final.php
+      - name: Verificar que QA requiere sesión y producción permanece accesible
+        run: |
+          set -euo pipefail
+          qa="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/ventas-dashboard-qa-v2.php)"
+          prod="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/)"
+          echo "QA HTTP $qa, producción HTTP $prod"
+          case "$qa" in 302|303|401|403) ;; *) echo "::error::No se pudo confirmar la restricción de QA"; exit 1;; esac
+          case "$prod" in 200|301|302|303|401|403) ;; *) exit 1;; esac
+          echo 'QA V2 nueva publicada. Index productivo y activos verificados intactos. No merge, cron, Power Automate o cambios de fuente en producción.' >> "$GITHUB_STEP_SUMMARY"
