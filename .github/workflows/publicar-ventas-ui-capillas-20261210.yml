@@ -1,0 +1,196 @@
+name: Restaurar importes UI de Capillas en produccion
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/publicar-ventas-ui-capillas-20261210.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar contador y registros de diciembre
+        shell: bash
+        env:
+          TZ: America/Monterrey
+        run: |
+          set -euo pipefail
+          node --check cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+          node tests/test_comparativo_capillas_hora_local.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          path="cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js"
+          original=subprocess.check_output(["git","show","9e58912b3829bc43f5483bda620062b6ab0001d9:"+path],text=True)
+          nuevo=Path(path).read_text()
+          agregado = ('      // Importes originales de Eventos Capillas; UI comercial usa precioVenta.\n'
+                      '      precioVenta: c.field_12 ?? null,\n'
+                      '      precioTotalServicio: c.field_27 ?? null,\n')
+          assert nuevo.count(agregado)==1,"Faltan los campos monetarios"
+          assert nuevo.replace(agregado,"",1)==original,"Cambio fuera de los campos monetarios autorizados"
+          PY
+      - name: Instalar cliente FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Descargar y revisar la version productiva vigente
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${FTP_SERVER:-}" && test -n "${FTP_USERNAME:-}" && test -n "${FTP_PASSWORD:-}"
+          mkdir -p antes
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o antes/index.php;
+            get servicios-capillas-directos-20261203-v3.js -o antes/servicios-capillas-directos-20261203-v3.js;
+            bye;
+          "
+          test -s antes/index.php
+          test -s antes/servicios-capillas-directos-20261203-v3.js
+          git show 9e58912b3829bc43f5483bda620062b6ab0001d9:cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js > antes/original-repo-v3.js
+          cmp -s antes/original-repo-v3.js antes/servicios-capillas-directos-20261203-v3.js || {
+            echo "::error::El JS productivo difiere del ultimo respaldado; cancelar sin modificar.";
+            exit 1;
+          }
+          grep -q 'servicios-capillas-directos-20261203-v3.js' antes/index.php
+      - name: Preparar assets e index con cache busting
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js release/servicios-capillas-directos-20261210-ui-v4.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          previo=Path('antes/index.php').read_text(encoding='utf-8')
+          antiguo='servicios-capillas-directos-20261203-v3.js?v=20261203-capillas-aviso-v3'
+          nuevo_archivo='servicios-capillas-directos-20261210-ui-v4.js?v=20261210-capillas-ui-v4'
+          if previo.count(antiguo)!=1:
+              raise RuntimeError('Index no coincide con version v3 conocida; no publicar')
+          nuevo=previo.replace(antiguo,nuevo_archivo,1)
+          if nuevo.count(nuevo_archivo)!=1:
+              raise RuntimeError('Nueva referencia JS duplicada')
+          Path('release/index.php').write_text(nuevo,encoding='utf-8')
+          PY
+          node --check release/servicios-capillas-directos-20261210-ui-v4.js
+          php -l release/index.php
+          sha256sum release/* > release.sha256
+      - name: Respaldar index y JS original antes de modificar
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-ventas-ui-capillas-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes/
+            release.sha256
+      - name: Subir JS nuevo y verificar antes de activarlo
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p verificado
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/servicios-capillas-directos-20261210-ui-v4.js -o servicios-capillas-directos-20261210-ui-v4.js;
+            get servicios-capillas-directos-20261210-ui-v4.js -o verificado/servicios-capillas-directos-20261210-ui-v4.js;
+            bye;
+          "
+          cmp -s release/servicios-capillas-directos-20261210-ui-v4.js verificado/servicios-capillas-directos-20261210-ui-v4.js || {
+            echo "::error::JS nuevo no coincide; index no modificado"; exit 1;
+          }
+      - name: Conmutar solo index al final
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p verificado
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o verificado/index-previo.php;
+            bye;
+          "
+          cmp -s antes/index.php verificado/index-previo.php || {
+            echo "::error::Index cambio desde el respaldo; detener"; exit 1;
+          }
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/index.php -o index-capillas-ui-${{ github.run_id }}.tmp;
+            mv index-capillas-ui-${{ github.run_id }}.tmp index.php;
+            get index.php -o verificado/index-nuevo.php;
+            bye;
+          "
+          cmp -s release/index.php verificado/index-nuevo.php || {
+            echo "::error::La lectura remota de index no coincidio"; exit 1;
+          }
+          echo "Index actualizado solo con el helper monetario UI v4; resto de archivos intactos."
+      - name: Confirmar sitio
+        shell: bash
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -L --max-redirs 3 --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/)"
+          echo "Dashboard HTTP $code"
+          case "$code" in 000|404|500|502|503) exit 1;; esac
+          echo '### Importes UI Capillas restaurados' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Se publicó solo un JS versionado y se conmutó index al final tras verificar respaldo y contenido.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Solo se agregan precioVenta y precioTotalServicio; los conteos y otras fuentes no cambian. La vista autenticada requiere actualización y conciliación posterior.' >> "$GITHUB_STEP_SUMMARY"
