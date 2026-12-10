@@ -1,0 +1,136 @@
+name: Publicar preparación anual 2027 QA aislada
+on:
+  push:
+    branches:
+      - qa/ventas-excel-original-20261210
+    paths:
+      - 'qa/ejercicios-anuales/publicar-preparacion.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar archivos
+        run: |
+          set -euo pipefail
+          for f in qa/ejercicios-anuales/*.php; do php -l "$f"; done
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Comprobar activos vigentes, ubicación privada y ausencia de colisiones
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p antes despues
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            cls -1 > antes/lista.txt;
+            cls -1 ventas-qa-private > antes/privado.txt;
+            get index.php -o antes/index.php;
+            get ventas-dashboard-qa-v4.php -o antes/ventas-dashboard-qa-v4.php;
+            get ventas-excel.php -o antes/ventas-excel.php;
+            get ventas-qa-private/ventas_engine.php -o antes/ventas_engine.php;
+            get ventas-qa-private/.htaccess -o antes/htaccess;
+            bye;
+          "
+          for f in index.php ventas-dashboard-qa-v4.php ventas-excel.php ventas_engine.php htaccess lista.txt privado.txt; do test -s "antes/$f"; done
+          grep -Fq "20261118-presupuestos-ui-historico-qa-1" antes/ventas_engine.php
+          grep -Eiq '^[[:space:]]*Require[[:space:]]+all[[:space:]]+denied' antes/htaccess
+          if grep -Eq '(^|/)ejercicios-anuales-qa\.php$' antes/lista.txt || grep -Eq '(^|/)ejercicios-anuales/?$' antes/privado.txt; then
+            echo "::error::Ya existe una ruta anual. No sobrescribir."; exit 1
+          fi
+          printf 'Require all denied\n' > htaccess
+          printf 'Comprobacion de acceso privado QA; sin datos.\n' > probe.txt
+      - name: Crear subcarpeta protegida y comprobar acceso denegado
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            mkdir ventas-qa-private/ejercicios-anuales;
+            put htaccess -o ventas-qa-private/ejercicios-anuales/.htaccess;
+            put probe.txt -o ventas-qa-private/ejercicios-anuales/probe.txt;
+            bye;
+          "
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/ventas-qa-private/ejercicios-anuales/probe.txt)"
+          test "$code" = 403 || { echo "::error::No se confirmó protección HTTP del subdirectorio"; exit 1; }
+      - name: Publicar archivos privados y diagnóstico administrativo
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            put qa/ejercicios-anuales/motor-ejercicios.php -o ventas-qa-private/ejercicios-anuales/motor-ejercicios.php;
+            put qa/ejercicios-anuales/cron-ventas-anuales.php -o ventas-qa-private/ejercicios-anuales/cron-ventas-anuales.php;
+            get ventas-qa-private/ejercicios-anuales/motor-ejercicios.php -o despues/motor-ejercicios.php;
+            get ventas-qa-private/ejercicios-anuales/cron-ventas-anuales.php -o despues/cron-ventas-anuales.php;
+            put qa/ejercicios-anuales/ejercicios-anuales-qa.php -o ejercicios-anuales-qa.php;
+            get ejercicios-anuales-qa.php -o despues/ejercicios-anuales-qa.php;
+            get index.php -o despues/index.php;
+            get ventas-dashboard-qa-v4.php -o despues/ventas-dashboard-qa-v4.php;
+            get ventas-excel.php -o despues/ventas-excel.php;
+            get ventas-qa-private/ventas_engine.php -o despues/ventas_engine.php;
+            get ventas-qa-private/.htaccess -o despues/htaccess;
+            rm ventas-qa-private/ejercicios-anuales/probe.txt;
+            bye;
+          "
+          for f in motor-ejercicios.php cron-ventas-anuales.php ejercicios-anuales-qa.php; do cmp -s "qa/ejercicios-anuales/$f" "despues/$f"; done
+          for f in index.php ventas-dashboard-qa-v4.php ventas-excel.php ventas_engine.php htaccess; do cmp -s "antes/$f" "despues/$f"; done
+          sha256sum antes/index.php antes/ventas-dashboard-qa-v4.php antes/ventas-excel.php antes/ventas_engine.php antes/htaccess > antes.sha256
+      - name: Verificar diagnóstico autenticado y código privado no accesible
+        run: |
+          set -euo pipefail
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' 'https://portal.juanpablo.com.mx/dashboard/ejercicios-anuales-qa.php?modo=estado')"
+          case "$code" in 302|303|401|403) ;; *) echo "::error::Diagnóstico sin sesión no verificado"; exit 1;; esac
+          for f in motor-ejercicios.php cron-ventas-anuales.php; do
+            code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/ventas-qa-private/ejercicios-anuales/$f")"
+            test "$code" = 403
+          done
+          echo 'Preparación anual aislada instalada; activos anteriores intactos. Cron aún no modificado.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huellas-antes-preparacion-anual
+          path: antes.sha256
+          retention-days: 30
