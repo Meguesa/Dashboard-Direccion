@@ -20,3 +20,20 @@ function vpPuedeLeerVentas():bool{
     $context=portal_authorization_context();
     return portal_user_can_tool('dashboard',$context)&&vpVentasPermitidas($context,(string)(portal_user()['email']??''));
 }
+
+/** Administrador: evidencia acotada del cron combinado, nunca su contenido bruto. */
+function vpEstadoCronVentas():string{
+    if(strtolower(trim((string)(portal_user()['email']??'')))!=='gabriel.guerra@juanpablo.com.mx')return '';
+    $file='/home/juanpab1/bi-ingresos-privado/cron_ventas_qa.log';
+    if(!is_readable($file))return 'Cron combinado: ejecución aún no acreditada.';
+    $raw=@file_get_contents($file,false,null,0,65536);
+    $r=is_string($raw)?json_decode(trim($raw),true):null;
+    $stamp=strtotime((string)($r['fechaUTC']??''));
+    if(!is_array($r)||($r['build']??null)!=='20261210-ejercicios-2027-1'||$stamp===false||$stamp>time()||time()-$stamp>1800)
+        return 'Cron combinado: ejecución reciente aún no acreditada.';
+    $old=$r['resultados']['2026']['estado']??'';
+    $annual=$r['resultados']['anuales']['estado']??'';
+    $ok=in_array($old,['auditado','sin_cambios'],true)&&in_array($annual,['AUDITADO','SIN_CAMBIOS','PENDIENTE_NUEVO_EJERCICIO'],true);
+    $date=(new DateTimeImmutable('@'.$stamp))->setTimezone(new DateTimeZone('America/Monterrey'))->format('d/m/Y H:i:s');
+    return 'Cron combinado: '.$date.' (Monterrey) · '.($ok?'ejecución correcta':'revisar incidencia');
+}
