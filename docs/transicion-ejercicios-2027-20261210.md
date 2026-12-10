@@ -23,3 +23,12 @@ En qa/ejercicios-anuales:
 2. Mantener producción, Power Automate, archivos originales y QA V4 intactos. Publicación exclusivamente en rutas QA nuevas; comprobar protección del subdirectorio antes de subir PHP privado.
 3. Activar el cron combinado de Ventas, observar ejecución de 2026 y espera normal del nuevo ejercicio; comprobar al menos dos ciclos, ausencia de regresión.
 4. Cuando existan originales 2027, validar identidad, contenido guardado, estructura, carátula/tabla mensual, totales exactos, unidades y presupuestos, sin forzar cero. Validar diciembre 2026 y enero 2027, continuidad histórica e intervalos. Integrar API anual al consumidor QA de Ventas; el histórico detallado 2025 aún no certificado sigue pendiente. No autorizar corte definitivo de Ventas ni eliminar BI_Ventas hasta conciliar.
+
+## Diagnóstico real con token de aplicación, 10/12/2026 21:23:48 UTC
+
+El endpoint autenticado ejercicios-anuales-qa.php?modo=estado devolvió build 20261210-ejercicios-2027-1, soloLectura=true y fuenteProductivaSinCambios=true.
+
+- Ingresos: catálogo validado, años 2024–2027. La carpeta 2027 se detectó y no contiene aún ningún libro mensual con nombre reconocido. Esto acredita acceso de aplicación al catálogo y a la enumeración de esa carpeta, no lectura de futuros archivos.
+- Egresos: catálogo validado, años 2024–2026, aún sin RELACION DE PAGOS 2027.xlsx. Permisos de contenido del futuro archivo por comprobar al crearse.
+- Ventas: catálogo no certificado. Acceso al archivo 2026 ya acreditado por QA V4, pero no se ha demostrado enumeración de la carpeta con token de aplicación. La inspección delegada del conector sí localiza la carpeta Comercial/VENTAS y los tres libros de 2026, incluido el ancla. No inferir permisos de aplicación a partir de permisos delegados.
+- Se agregó un diagnóstico administrativo de solo lectura permisos-ventas-anuales-qa.php que discrimina metadata del ancla, identidad de carpeta, enumeración de archivos y regla del motor; reporta HTTP/códigos de error acotados sin exponer tokens ni datos comerciales. Publicación independiente, sin modificar el cron. No conceder permisos antes de confirmar causa; si se acredita HTTP 403 en la carpeta, limitar el permiso de lectura a Comercial/VENTAS.
