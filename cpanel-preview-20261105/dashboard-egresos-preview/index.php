@@ -998,6 +998,7 @@ document.addEventListener('DOMContentLoaded',()=>{
                       <td>—</td>
                       <td>—</td>
                       <td>—</td>
+                      <td>—</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1010,7 +1011,7 @@ document.addEventListener('DOMContentLoaded',()=>{
               <div class="detail-section-header">
                 <div>
                   <h3>Contratos del periodo</h3>
-                  <p>Todos los contratos registrados dentro del periodo seleccionado.</p>
+                  <p>Todos los contratos registrados dentro del periodo seleccionado. Modalidad según el dato de origen o referencia exacta de Operaciones; sin clasificar si no existe evidencia suficiente.</p>
                 </div>
               </div>
         
@@ -1021,12 +1022,14 @@ document.addEventListener('DOMContentLoaded',()=>{
                       <th>Contrato</th>
                       <th>Cliente</th>
                       <th>Tipo</th>
+                      <th>Modalidad</th>
                       <th>Total</th>
                     </tr>
                   </thead>
                   <tbody id="tablaVentasContratosBody">
                     <tr>
                       <td>Cargando...</td>
+                      <td>—</td>
                       <td>—</td>
                       <td>—</td>
                       <td>—</td>
@@ -1513,6 +1516,7 @@ document.addEventListener('DOMContentLoaded',()=>{
                     <col class="col-servicio-finado">
                     <col class="col-servicio-ubicacion">
                     <col class="col-servicio-tipo">
+                    <col class="col-servicio-modalidad">
                   </colgroup>
 
                   <thead>
@@ -1522,12 +1526,14 @@ document.addEventListener('DOMContentLoaded',()=>{
                       <th>Finado</th>
                       <th>Ubicación</th>
                       <th>Tipo</th>
+                      <th>Modalidad</th>
                     </tr>
                   </thead>
 
                   <tbody id="tablaServiciosRecientesBody">
                     <tr>
                       <td>Cargando...</td>
+                      <td>—</td>
                       <td>—</td>
                       <td>—</td>
                       <td>—</td>

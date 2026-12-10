@@ -7643,13 +7643,18 @@ function renderTablaVentasTipoServicio(mes) {
     return;
   }
 
-  const filas = calcularVentasPorTipoServicio(mes);
+  const ventasBase = obtenerVentasPorAsesorBase(mes);
+  const filas = calcularTiposServicioDesdeVentas(ventasBase);
+  const camposUnidades = ["serviciosAf", "serviciosCh", "tsTsc", "propiedades", "nichos"];
+  const sinDesglose = ventasBase.some(item => obtenerMontoVenta(item) > 0 &&
+    !camposUnidades.some(campo => Number(item[campo]) > 0));
+  const hayVentas = ventasBase.some(item => obtenerMontoVenta(item) > 0) || sumarVentasPrevision(mes) > 0;
   const totalUnidades = filas.reduce((total, fila) => total + fila.unidades, 0);
 
   if (filas.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="5">Sin información para el mes seleccionado.</td>
+        <td colspan="5">${hayVentas ? "Pendiente de captura: existen ventas registradas sin unidades por tipo de servicio en la fuente comercial." : "Sin información para el periodo seleccionado."}</td>
       </tr>
     `;
     return;
@@ -7671,7 +7676,7 @@ function renderTablaVentasTipoServicio(mes) {
         </tr>
       `;
     })
-    .join("");
+    .join("") + (sinDesglose ? '<tr><td colspan="5">Desglose parcial: existen ventas sin unidades por tipo de servicio en la fuente comercial.</td></tr>' : "");
 }
 
 function calcularVentasPorTipoServicio(mes) {
@@ -7751,6 +7756,45 @@ function calcularTiposServicioDesdeVentas(ventasBase) {
     .sort((a, b) => b.totalVenta - a.totalVenta);
 }
 
+function normalizarModalidadContratoDashboard(valor) {
+  const modalidad = normalizarClaveComparacion(valor).replace(/\s+/g, " ");
+  if (modalidad === "UI" || modalidad === "USO INMEDIATO") return "UI";
+  if (modalidad === "PREVISION") return "Previsión";
+  return "";
+}
+
+function claveContratoModalidadDashboard(valor) {
+  return normalizarClaveComparacion(valor).replace(/\s*-\s*/g, "-").replace(/\s+/g, " ");
+}
+
+function obtenerModalidadServicioDashboard(item) {
+  return normalizarModalidadContratoDashboard(obtenerTipoContratoServicioCapillas(item)) || "Sin clasificar";
+}
+
+function crearIndiceModalidadesContratoDashboard(servicios) {
+  const indice = new Map();
+  for (const servicio of servicios || []) {
+    // El número de servicio y la referencia de cobro no son números de contrato.
+    const clave = claveContratoModalidadDashboard(servicio.referenciaContrato);
+    const modalidad = obtenerModalidadServicioDashboard(servicio);
+    if (!clave || modalidad === "Sin clasificar") continue;
+    if (!indice.has(clave)) indice.set(clave, new Set());
+    indice.get(clave).add(modalidad);
+  }
+  return indice;
+}
+
+function obtenerModalidadContratoDashboard(item, indice) {
+  // Los nombres de sucursal y producto no identifican UI o Previsión.
+  const candidatos = new Set([item.previsionUsoInmediato, item.tipoContrato, item.tipoRegistro]
+    .map(normalizarModalidadContratoDashboard).filter(Boolean));
+  const clave = claveContratoModalidadDashboard(item.numeroContrato);
+  if (clave) {
+    for (const modalidad of (indice.get(clave) || [])) candidatos.add(modalidad);
+  }
+  return candidatos.size === 1 ? [...candidatos][0] : "Sin clasificar";
+}
+
 function renderTablaVentasContratos(mes) {
   const tbody = document.getElementById("tablaVentasContratosBody");
 
@@ -7761,10 +7805,12 @@ function renderTablaVentasContratos(mes) {
   const contratos = obtenerContratosVentas(mes)
     .sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
 
+  const indiceModalidades = crearIndiceModalidadesContratoDashboard(state.datos.servicios || []);
+
   if (contratos.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="4">Sin contratos para el periodo seleccionado.</td>
+        <td colspan="5">Sin contratos para el periodo seleccionado.</td>
       </tr>
     `;
     return;
@@ -7776,12 +7822,14 @@ function renderTablaVentasContratos(mes) {
       const cliente = obtenerNombreClienteVenta(item);
       const tipo = normalizarTexto(item.tipoServicio || item.tipoContrato || item.tipoRegistro) || "Sin tipo";
       const total = obtenerMontoVenta(item);
+      const modalidad = obtenerModalidadContratoDashboard(item, indiceModalidades);
 
       return `
         <tr>
           <td>${escaparHtml(contrato)}</td>
           <td>${escaparHtml(cliente)}</td>
           <td>${escaparHtml(tipo)}</td>
+          <td>${escaparHtml(modalidad)}</td>
           <td>${formatoMoneda(total)}</td>
         </tr>
       `;
@@ -9130,7 +9178,7 @@ function renderTablaServiciosRecientes(mes) {
   if (servicios.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="5">Sin servicios para el periodo seleccionado.</td>
+        <td colspan="6">Sin servicios para el periodo seleccionado.</td>
       </tr>
     `;
     return;
@@ -9151,6 +9199,7 @@ function renderTablaServiciosRecientes(mes) {
           <td>${escaparHtml(finado)}</td>
           <td>${escaparHtml(ubicacion)}</td>
           <td>${escaparHtml(tipo)}</td>
+          <td>${escaparHtml(obtenerModalidadServicioDashboard(item))}</td>
         </tr>
       `;
     })
@@ -9183,7 +9232,7 @@ function renderTablaServiciosRecientesCapillas(mes) {
   if (filas.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="5">Sin servicios de Capillas para el mes seleccionado.</td>
+        <td colspan="6">Sin servicios de Capillas para el mes seleccionado.</td>
       </tr>
     `;
     return;
@@ -9218,6 +9267,7 @@ function renderTablaServiciosRecientesCapillas(mes) {
           <td>${escaparHtml(finado)}</td>
           <td>${escaparHtml(ubicacion)}</td>
           <td>${escaparHtml(tipoServicio || "Sin tipo")}</td>
+          <td>${escaparHtml(obtenerModalidadServicioDashboard(item))}</td>
         </tr>
       `;
     })

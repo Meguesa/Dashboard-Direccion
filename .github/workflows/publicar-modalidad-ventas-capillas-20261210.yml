@@ -1,0 +1,157 @@
+name: Publicar columnas Modalidad y estado del desglose de Ventas
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/publicar-modalidad-ventas-capillas-20261210.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Verificar pruebas de tablas y regresiones
+        env:
+          TZ: America/Monterrey
+        run: |
+          set -euo pipefail
+          node tests/test_ventas_modalidad_dashboard.js
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+          node tests/test_comparativo_capillas_hora_local.js
+          python3 -m py_compile tools/patch_live_dashboard_modalidades.py
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Descargar activos productivos exactos y preparar parche aislado
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${FTP_SERVER:-}" && test -n "${FTP_USERNAME:-}" && test -n "${FTP_PASSWORD:-}"
+          mkdir -p antes
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o antes/index.php;
+            get app-servicios-capillas-mensual-20261203-v1.js -o antes/app-servicios-capillas-mensual-20261203-v1.js;
+            get styles.css -o antes/styles.css;
+            bye;
+          "
+          for f in index.php app-servicios-capillas-mensual-20261203-v1.js styles.css; do test -s "antes/$f"; done
+          python3 tools/patch_live_dashboard_modalidades.py antes release
+          (cd release && sha256sum -c manifest.sha256)
+          node --check release/app-modalidad-ventas-capillas-20261210-v1.js
+          php -l release/index.php
+          node tests/test_ventas_modalidad_dashboard.js release/app-modalidad-ventas-capillas-20261210-v1.js release/index.php
+          sha256sum antes/* > antes.sha256
+      - name: Respaldar antes de escribir
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-modalidad-ventas-capillas-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes/
+            antes.sha256
+            release/manifest.sha256
+      - name: Subir solo activos versionados y verificar bytes
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p verificado
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/app-modalidad-ventas-capillas-20261210-v1.js -o app-modalidad-ventas-capillas-20261210-v1.js;
+            put release/styles-modalidad-ventas-capillas-20261210-v1.css -o styles-modalidad-ventas-capillas-20261210-v1.css;
+            get app-modalidad-ventas-capillas-20261210-v1.js -o verificado/app-modalidad-ventas-capillas-20261210-v1.js;
+            get styles-modalidad-ventas-capillas-20261210-v1.css -o verificado/styles-modalidad-ventas-capillas-20261210-v1.css;
+            get index.php -o verificado/index.php;
+            get app-servicios-capillas-mensual-20261203-v1.js -o verificado/app-servicios-capillas-mensual-20261203-v1.js;
+            get styles.css -o verificado/styles.css;
+            bye;
+          "
+          for f in app-modalidad-ventas-capillas-20261210-v1.js styles-modalidad-ventas-capillas-20261210-v1.css; do cmp -s "release/$f" "verificado/$f" || { echo "::error::Activo nuevo no coincide; index intacto."; exit 1; }; done
+          for f in index.php app-servicios-capillas-mensual-20261203-v1.js styles.css; do cmp -s "antes/$f" "verificado/$f" || { echo "::error::Produccion cambio; detener."; exit 1; }; done
+      - name: Activar index al final y comprobar
+        shell: bash
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            get index.php -o verificado/index-justo-antes.php;
+            bye;
+          "
+          cmp -s antes/index.php verificado/index-justo-antes.php || { echo "::error::Index modificado; detener."; exit 1; }
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 30;
+            set net:max-retries 4;
+            put release/index.php -o index-modalidad-${{ github.run_id }}.tmp;
+            mv index-modalidad-${{ github.run_id }}.tmp index.php;
+            get index.php -o verificado/index-nuevo.php;
+            bye;
+          "
+          cmp -s release/index.php verificado/index-nuevo.php
+      - name: Comprobar respuesta del portal
+        run: |
+          set -euo pipefail
+          code="$(curl -sS -L --max-redirs 3 --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/)"
+          echo "Portal HTTP $code"
+          case "$code" in 000|404|500|502|503) exit 1;; esac
+          echo 'Parche de tablas publicado; respaldo y bytes verificados. Las fuentes, importes, motores y autenticación no se modificaron. Validación visual autenticada pendiente.' >> "$GITHUB_STEP_SUMMARY"

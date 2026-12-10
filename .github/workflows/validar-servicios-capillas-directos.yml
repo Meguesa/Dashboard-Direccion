@@ -6,6 +6,10 @@ on:
       - 'cpanel-preview-20261105/dashboard-egresos-preview/graph.js'
       - 'cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js'
       - 'tests/test_servicios_capillas_mensuales.js'
+      - 'tests/test_ventas_modalidad_dashboard.js'
+      - 'tools/patch_live_dashboard_modalidades.py'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/index.php'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/styles.css'
       - '.github/workflows/validar-servicios-capillas-directos.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +34,7 @@ jobs:
             node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"
           done
           node tests/test_servicios_capillas_mensuales.js
+          node tests/test_ventas_modalidad_dashboard.js
           node tests/test_agenda_capillas.js
           node tests/test_agenda_especiales.js
       - name: Simular el despliegue quirurgico sobre una instantanea previa
@@ -57,3 +62,31 @@ jobs:
           cd /tmp/capillas-release
           sha256sum -c manifest.sha256
           for f in *-20261203-v1.js; do node --check "$f"; done
+
+
+      - name: Simular parche de modalidades sobre activos anteriores sin desplegar
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/modalidad-antes /tmp/modalidad-release
+          base=fd7eaa12d334f3cb59d7cdf4179230a65d72e15a
+          src=cpanel-preview-20261105/dashboard-egresos-preview
+          git show "$base:$src/app.js" > /tmp/modalidad-antes/app-servicios-capillas-mensual-20261203-v1.js
+          git show "$base:$src/styles.css" > /tmp/modalidad-antes/styles.css
+          git show "$base:$src/index.php" > /tmp/modalidad-antes/index.php
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/modalidad-antes/index.php')
+          s=p.read_text()
+          assert s.count('src="app.js?')==1
+          assert s.count('src="servicios-capillas-directos.js?')==1
+          s=s.replace('src="app.js?', 'src="app-servicios-capillas-mensual-20261203-v1.js?')
+          s=s.replace('src="servicios-capillas-directos.js?', 'src="servicios-capillas-directos-20261210-ui-v4.js?')
+          p.write_text(s+'\n<!-- CAMBIO PRODUCTIVO AJENO A TABLAS -->\n')
+          PY
+          python3 -m py_compile tools/patch_live_dashboard_modalidades.py
+          python3 tools/patch_live_dashboard_modalidades.py /tmp/modalidad-antes /tmp/modalidad-release
+          (cd /tmp/modalidad-release && sha256sum -c manifest.sha256)
+          node --check /tmp/modalidad-release/app-modalidad-ventas-capillas-20261210-v1.js
+          node tests/test_ventas_modalidad_dashboard.js /tmp/modalidad-release/app-modalidad-ventas-capillas-20261210-v1.js /tmp/modalidad-release/index.php
+          grep -q 'CAMBIO PRODUCTIVO AJENO A TABLAS' /tmp/modalidad-release/index.php
