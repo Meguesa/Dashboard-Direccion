@@ -23,6 +23,7 @@ FILES = [
     "dashboard-daily-calendar.js", "dashboard-header-map.css",
     "dashboard-history-refresh.js",
     "dashboard-yoy-comparison.js",
+    "servicios-capillas-directos.js",
 ]
 PRIVATE_SOURCE = ROOT / "cpanel-preview-20261105" / "private-code"
 SERVER_FILES = [
