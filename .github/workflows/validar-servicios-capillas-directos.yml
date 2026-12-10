@@ -6,6 +6,9 @@ on:
       - 'cpanel-preview-20261105/dashboard-egresos-preview/graph.js'
       - 'cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js'
       - 'tests/test_servicios_capillas_mensuales.js'
+      - 'tests/test_ventas_modalidad_dashboard.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/index.php'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/styles.css'
       - '.github/workflows/validar-servicios-capillas-directos.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +33,7 @@ jobs:
             node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"
           done
           node tests/test_servicios_capillas_mensuales.js
+          node tests/test_ventas_modalidad_dashboard.js
           node tests/test_agenda_capillas.js
           node tests/test_agenda_especiales.js
       - name: Simular el despliegue quirurgico sobre una instantanea previa
