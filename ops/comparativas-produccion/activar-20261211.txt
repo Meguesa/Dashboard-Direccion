@@ -1,1 +1,1 @@
-Correccion visual solicitada: restaurar el ancho completo del bloque y las tres tarjetas de resultados, con el tamano, tipografia y espaciado originales. Solo los cuatro selectores permanecen compactos y alineados a la izquierda. Todas las areas. Sin cambios de calculo, datos, permisos ni cron.
+Restaurar tamaño normal de los KPI de Ingresos cuando vuelve un valor numerico: eliminar exclusivamente los estilos inline heredados de Información no disponible. Mantener tarjetas, comparativas, selectores, datos y estilos responsivos actuales.

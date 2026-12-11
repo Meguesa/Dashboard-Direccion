@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {localDay,plan,months,sum,numeric,exactAmount,finance}=require("./comparativas.js");
+const {localDay,plan,months,sum,numeric,exactAmount,finance,restaurarTipografiaIngresos}=require("./comparativas.js");
 assert.equal(localDay("2026-12-11"),"2026-12-11");
 assert.equal(localDay("2026-12-12T03:00:00Z"),"2026-12-11");
 assert.equal(localDay("2026-02-30"),null);
@@ -34,3 +34,9 @@ assert.equal(finance("egresos","fechaPago",p.a).incomplete,true);
 assert.equal(finance("egresos","fechaPago",plan("daily","2026-12-09","2026-12-10","2026-12-11").a).value,null);
 assert.equal(exactAmount([{centavos:10},{centavos:20}],true),0.3);
 console.log("OK: fechas independientes, pagos de otras hojas, ingresos diarios, corte parcial y fechas faltantes.");
+const stub=(textContent)=>({textContent,style:{fontSize:"1rem",whiteSpace:"normal",overflowWrap:"anywhere",removeProperty(name){this[{"font-size":"fontSize","white-space":"whiteSpace","overflow-wrap":"overflowWrap"}[name]]="";}}});
+const kpis={pageIngresosTotal:stub("$2,677,243.82"),pageIngresosReal:stub("$2,095,370.39"),pageIngresosCumplimiento:stub("37.4%"),pageIngresosRegistros:stub("1,148"),pageIngresosPromedio:stub("Información no disponible")};
+restaurarTipografiaIngresos({getElementById:id=>kpis[id]});
+for(const id of ["pageIngresosTotal","pageIngresosReal","pageIngresosCumplimiento","pageIngresosRegistros"])assert.equal(kpis[id].style.fontSize,"");
+assert.equal(kpis.pageIngresosPromedio.style.fontSize,"1rem");
+console.log("OK: tipografia original de Ingresos restaurada solo para valores numericos.");

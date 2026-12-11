@@ -222,7 +222,7 @@
       return service(k,metric,p);
     }catch(e){return unavailable("No se pudo calcular con los datos cargados.");}
   }
-  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance};return;}
+  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance,restaurarTipografiaIngresos};return;}
   if(window.__JJPComparativasFlexibles)return;
   window.__JJPComparativasFlexibles=true;
   const format=(v,t)=>!fin(v)?"—":t==="money"?new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"}).format(v):t==="ratio"?v.toFixed(2)+"x":new Intl.NumberFormat("es-MX",{maximumFractionDigits:0}).format(v);
@@ -330,8 +330,23 @@
     set(p.note,[range.note,...extras].join(" "));
   }
   let scheduled=false,filterKey="";
+  // The historical reader sets a smaller inline font for "Información no
+  // disponible". Restore the ordinary KPI CSS as soon as real values return.
+  function restaurarTipografiaIngresos(doc){
+    const ids=["pageIngresosTotal","pageIngresosReal","pageIngresosMeta","pageIngresosCumplimiento","pageIngresosRegistros","pageIngresosPromedio"];
+    for(const id of ids){
+      const n=doc.getElementById(id);
+      if(!n||!/^[\s$+\-−]*\d[\d,.\s]*%?$/.test(n.textContent.trim()))continue;
+      if(n.style.fontSize==="1rem")n.style.removeProperty("font-size");
+      if(n.style.whiteSpace==="normal"&&n.style.overflowWrap==="anywhere"){
+        n.style.removeProperty("white-space");
+        n.style.removeProperty("overflow-wrap");
+      }
+    }
+  }
   function sync(){
     scheduled=false;
+    restaurarTipografiaIngresos(document);
     addStyles();
     const key=String(window.state?.anioSeleccionado)+"|"+String(window.state?.mesFinSeleccionado);
     const changed=key!==filterKey;filterKey=key;
