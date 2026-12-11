@@ -1,0 +1,54 @@
+name: Publicar control visual Excel unificado QA
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - 'qa/excel-unificado/control-qa.template.php'
+      - 'qa/excel-unificado/publicar-control-qa.sh'
+      - '.github/workflows/publicar-control-excel-unificado-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring,zip,dom,xml,xmlreader,curl
+          coverage: none
+      - name: Preparar pagina de lectura del motor instalado
+        run: |
+          set -euo pipefail
+          mkdir -p paquete
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, os, re
+          src=Path("qa/excel-unificado")
+          names=["motor-excel.php","fuentes.php","ejecucion.php","cron-excel-qa.php"]
+          hashes="["+",".join("'"+n+"'=>'"+hashlib.sha256((src/n).read_bytes()).hexdigest()+"'" for n in names)+"]"
+          tag=os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"]
+          assert re.fullmatch(r"[0-9]+-[0-9]+",tag)
+          name="control-excel-unificado-qa-20261211-"+tag+".php"
+          t=(src/"control-qa.template.php").read_text()
+          assert t.count("__XQ_HASHES__")==1
+          Path("paquete",name).write_text(t.replace("__XQ_HASHES__",hashes))
+          Path("paquete/ruta.txt").write_text(name+"\n")
+          PY
+          php -l "paquete/$(cat paquete/ruta.txt)"
+          php "paquete/$(cat paquete/ruta.txt)" --test
+          php qa/excel-unificado/test-motor.php
+          bash -n qa/excel-unificado/publicar-control-qa.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar exclusivamente pagina nueva QA
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash qa/excel-unificado/publicar-control-qa.sh
