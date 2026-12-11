@@ -1,0 +1,29 @@
+name: QA motor Excel unificado (sin desplegar)
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - 'qa/excel-unificado/**'
+      - '.github/workflows/validar-excel-unificado-20261211.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/qa/motor-excel-unificado-20261211'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring,zip,dom,xml,xmlreader,curl
+          coverage: none
+      - name: Sintaxis y pruebas unitarias sin datos reales
+        run: |
+          set -euo pipefail
+          for f in qa/excel-unificado/*.php; do php -l "$f"; done
+          php qa/excel-unificado/test-motor.php
+          ! grep -Eq '^function (hsRun|egRun|veRun)\(' qa/excel-unificado/motor-excel.php
+          echo 'Sin publicacion, cron ni cambios de produccion.'
