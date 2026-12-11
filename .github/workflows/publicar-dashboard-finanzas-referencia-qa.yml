@@ -8,6 +8,7 @@ on:
       - 'qa/excel-unificado/marketing-qa-lectura.js'
       - 'qa/excel-unificado/marketing-qa-render.js'
       - 'qa/excel-unificado/test-marketing-qa.js'
+      - 'qa/excel-unificado/comercial-qa-conciliacion.js'
       - 'qa/excel-unificado/preparar-dashboard-finanzas-referencia.py'
       - 'qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh'
       - '.github/workflows/publicar-dashboard-finanzas-referencia-qa.yml'

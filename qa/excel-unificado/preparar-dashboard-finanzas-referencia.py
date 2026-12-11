@@ -30,6 +30,7 @@ def main():
     guard=exact(guard,"__QV_REFERENCE_APP__",hashes[app])
     guard=exact(guard,"__QV_MARKETING_READ__",base64.b64encode((root/"marketing-qa-lectura.js").read_bytes()).decode("ascii"))
     guard=exact(guard,"__QV_MARKETING_RENDER__",base64.b64encode((root/"marketing-qa-render.js").read_bytes()).decode("ascii"))
+    guard=exact(guard,"__QV_COMMERCIAL_RECON__",base64.b64encode((root/"comercial-qa-conciliacion.js").read_bytes()).decode("ascii"))
     if re.search(r"__QV_[A-Z_]+__",guard):raise RuntimeError("Unresolved guard")
     html=exact(html,"declare(strict_types=1);","declare(strict_types=1);\n"+guard)
     # Keep original index and styles; all local JS is served by the auth-restricted
@@ -42,7 +43,7 @@ def main():
     for n in names:
         if html.count("?qa_asset="+n+"&amp;v=")!=1:raise RuntimeError("Asset reference missing or duplicate: "+n)
     html=exact(html,"<title>Dashboard de Dirección | Portal Interno JdJP</title>","<title>QA Finanzas · Dashboard de Dirección</title>")
-    banner='<div role="status" style="padding:12px 24px;background:#fff3cd;color:#664d03;border-bottom:1px solid #dec991;font:14px system-ui"><strong>QA · Motor Excel unificado</strong> — Interfaz de referencia verificada del 10/12/2026. Ingresos, Egresos, metas de Cobranza y Marketing usan las cachés QA. Ventas, Servicios y Parque conservan sus lectores vigentes. <?= $qvSame ? "La huella del index y app coincide con la referencia." : "La huella del index o app vigente difiere: comparar visualmente antes de activar." ?> <a href="control-egresos-historicos-qa-20261211-48842344328-1.php">Conciliación</a>.</div><style>#ingresosExcelEstado,#egresosExcelEstado,#excelVersionGuardadaInfo{display:block!important}</style>'
+    banner='<div role="status" style="padding:12px 24px;background:#fff3cd;color:#664d03;border-bottom:1px solid #dec991;font:14px system-ui"><strong>QA · Motor Excel unificado</strong> — Interfaz de referencia verificada del 10/12/2026. Ingresos, Egresos, metas de Cobranza y Marketing usan las cachés QA. Ventas conserva sus lectores actuales y añade conciliación contra Excel; Servicios y Parque sin cambios. <?= $qvSame ? "La huella del index y app coincide con la referencia." : "La huella del index o app vigente difiere: comparar visualmente antes de activar." ?> <a href="control-egresos-historicos-qa-20261211-48842344328-1.php">Conciliación</a>.</div><style>#ingresosExcelEstado,#egresosExcelEstado,#excelVersionGuardadaInfo{display:block!important}</style>'
     html=exact(html,'<body class="dashboard-portal-page">','<body class="dashboard-portal-page">'+banner)
     out.mkdir(parents=True,exist_ok=True)
     (out/page).write_bytes(html.encode("utf-8"))

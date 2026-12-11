@@ -1,0 +1,4 @@
+# Conciliación comercial QA (sin sustituir indicadores)
+- Interfaz QA del 11/12/2026: diciembre Previsión 3,205,601; UI 395,986; metas Dirección 5,049,615 y 542,160; contratos 12. Original Ventas 2026.xlsx leído el 11/12/2026: DICIEMBRE G23 3,165,793; UI G15 306,636; metas sin diferencia. Duplicado visible de Ma Elena con 39,808. Diferencia UI 89,350 requiere alcance/corte homogéneo.
+- Añadir comparación dinámica del periodo seleccionado, controles mensuales originales de 2026, metas Dirección vs asesores, 2025 de mes completo y control estructural contractual. No exportar expedientes ni datos de clientes. Rechazar inconsistencia entre detalle y total comercial, no declarar vigencia ni sustituir KPI. Mantener referencias y estado de antigüedad. El Excel original no trae UI_DETALLE.
+- Sin cambios al motor privado, producción ni cron. El panel se incorpora al flujo de publicación QA que ya pasó pruebas; no lanzar el workflow retirado.

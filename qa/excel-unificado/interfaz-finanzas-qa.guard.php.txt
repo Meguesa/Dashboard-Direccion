@@ -8,6 +8,7 @@ const QV_REFERENCE_INDEX='__QV_REFERENCE_INDEX__';
 const QV_REFERENCE_APP='__QV_REFERENCE_APP__';
 const QV_MARKETING_READ='__QV_MARKETING_READ__';
 const QV_MARKETING_RENDER='__QV_MARKETING_RENDER__';
+const QV_COMMERCIAL_RECON='__QV_COMMERCIAL_RECON__';
 function qvOnce(string $s,string $before,string $after,string $label):string{
     if(substr_count($s,$before)!==1)throw new RuntimeException('CONTEXTO_'.$label.'_NO_CERTIFICADO');
     return str_replace($before,$after,$s);
@@ -47,6 +48,9 @@ function qvTransform(string $name,string $s):string{
         foreach(['sumarMarketingCampo','calcularMarketingCostoPorLead','calcularMarketingCostoPorVenta','calcularMarketingRoi','obtenerResumenMarketingMes','agruparMarketingMedios','agruparMarketingRedes','renderDetalleMarketing','renderTablaMarketingVentaMeta','renderGraficaMarketingVentaMeta','renderResumenMarketingRedes'] as $f)
             if(!str_contains($s,'function '.$f.'('))throw new RuntimeException('RENDER_MARKETING_INCOMPATIBLE');
         $s.="\n".base64_decode(QV_MARKETING_RENDER,true)."\n";
+        foreach(['renderDetalleVentas','sumarVentasPrevision','sumarVentasUiPeriodo','sumarMetaPrevisionMensual','sumarMetaUiMensual','contarContratos'] as $f)
+            if(!str_contains($s,'function '.$f.'('))throw new RuntimeException('CONCILIACION_COMERCIAL_INCOMPATIBLE');
+        $s.="\n".str_replace('__COMERCIAL_API__',QV_ENDPOINT,base64_decode(QV_COMMERCIAL_RECON,true))."\n";
     }
     return $s;
 }
