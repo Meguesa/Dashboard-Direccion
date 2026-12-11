@@ -1,0 +1,46 @@
+name: Publicar comparativas seleccionables y retirar aviso de Marketing
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/comparativas-produccion/activar-20261211.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Preparar cambios sobre los activos vigentes
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/comparativas-produccion/publicar.sh prepare
+      - name: Conservar respaldo productivo
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-comparativas-produccion-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes/index.php
+            antes/*.js
+            antes.sha256
+            antes/activo.txt
+      - name: Publicar en el Dashboard de producción
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/comparativas-produccion/publicar.sh deploy

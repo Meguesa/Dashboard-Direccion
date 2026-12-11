@@ -1,0 +1,15 @@
+const assert=require("node:assert/strict");
+const {localDay,plan,months,sum,numeric}=require("./comparativas.js");
+assert.equal(localDay("2026-12-11"),"2026-12-11");
+assert.equal(localDay("2026-12-12T03:00:00Z"),"2026-12-11");
+assert.equal(localDay("2026-02-30"),null);
+assert.equal(localDay("11/12/2026"),"2026-12-11");
+assert.equal(plan("daily","2026-12-11","2025-12-11","2026-12-11").comparable,false);
+assert.equal(plan("monthly","2026-12","2025-12","2026-12-11").comparable,false);
+assert.equal(plan("monthly","2026-11","2025-11","2026-12-11").comparable,true);
+assert.equal(plan("annual","2026","2025","2026-12-11").a.months.length,11);
+assert.equal(plan("annual","2026","2025","2026-01-11").a.months.length,0);
+assert.equal(plan("annual","2025","2024","2026-12-11").b.months.length,12);
+assert.equal(plan("monthly","2027-01","2025-12","2026-12-11"),null);
+assert.equal(sum([1,null]),null);assert.equal(numeric(null),null);assert.equal(numeric(0),0);
+console.log("OK: calendario Monterrey, periodos seleccionables, cierre equivalente y valores ausentes.");
