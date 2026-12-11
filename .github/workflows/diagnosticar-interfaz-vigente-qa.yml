@@ -1,0 +1,78 @@
+name: Diagnosticar interfaz vigente del Dashboard (solo lectura)
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - '.github/workflows/diagnosticar-interfaz-vigente-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Instalar cliente FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Verificar exclusivamente estructura de index actual
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p diagnostico
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ftp:sync-mode true;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 35;
+            set net:max-retries 2;
+            get index.php -o diagnostico/index.php;
+            cls -1 > diagnostico/lista.txt;
+            bye;
+          "
+          test -s diagnostico/index.php
+          python3 - <<'PY'
+          import hashlib, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from html.parser import HTMLParser
+          p=Path("diagnostico/index.php")
+          b=p.read_bytes()
+          h=b.decode("utf-8",errors="replace")
+          print("Index bytes:",len(b))
+          print("Index SHA256:",hashlib.sha256(b).hexdigest())
+          print("PHP inicio:",b.lstrip().startswith(b"<?php"))
+          print("HTML doctype:",bool(re.search(r'<!doctype\s+html',h,re.I)))
+          print("Declaracion strict:",h.count("declare(strict_types=1);"))
+          print("Etiquetas script:",len(re.findall(r'<script\b',h,re.I)))
+          class Inventory(HTMLParser):
+              def handle_starttag(self,tag,attrs):
+                  if tag != "script":return
+                  src=dict(attrs).get("src")
+                  if not src:return
+                  u=urlsplit(src)
+                  # Only public script path names, no query params or secrets.
+                  if re.fullmatch(r'(?:/dashboard/|\./)?[A-Za-z0-9][A-Za-z0-9_.-]*\.js',u.path):
+                      print("Script:",("EXTERNAL " if u.netloc and u.netloc!="portal.juanpablo.com.mx" else ""),u.path)
+                  else:
+                      print("Script con ruta no estandar; requiere revision.")
+          Inventory().feed(h)
+          for m in re.finditer(r'\b(?:include|include_once|require|require_once)\b[^;\n]{0,200}',h):
+              names=re.findall(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*\.php',m[0])
+              for name in names: print("Referencia PHP:",name)
+          print("Indicadores UI:",{k:h.count(k) for k in ['dashboardAppScript','kpiIngresos','portal_require_authentication','dashboardPage','ingresos-historico.js','egresos-excel.js']})
+          filenames=[n.strip() for n in Path("diagnostico/lista.txt").read_text(errors="replace").splitlines()]
+          for name in filenames:
+              if re.fullmatch(r'(?:index|app|graph|dashboard|ingresos-historico|egresos-excel|servicios-capillas|auth|config)[A-Za-z0-9_.-]*\.(?:php|js)',name) and not ('qa-' in name.lower() or 'preview' in name.lower() or 'backup' in name.lower()): print("Activo:",name)
+          PY
+          echo "Diagnostico de solo lectura; no se realizo ningun put, mv o cambio remoto."
