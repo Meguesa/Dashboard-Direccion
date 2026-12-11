@@ -1,1 +1,1 @@
-Autorizacion de prueba aislada, sin sustituir produccion ni cron. 2026-12-11.
+Reintento FTPS v4: transferencia por fases con tres intentos independientes; carpeta y pagina exclusivas por run/attempt; sin modificar el index, motores activos ni cron. El fallo anterior fue max-retries exceeded, sin identificacion de fase. 2026-12-11.

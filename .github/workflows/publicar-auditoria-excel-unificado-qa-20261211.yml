@@ -4,6 +4,8 @@ on:
     branches: [qa/motor-excel-unificado-20261211]
     paths:
       - 'qa/excel-unificado/publicar-auditoria-qa-20261211.txt'
+      - 'qa/excel-unificado/publicar-qa-ftps.sh'
+      - '.github/workflows/publicar-auditoria-excel-unificado-qa-20261211.yml'
 permissions:
   contents: read
 concurrency:
@@ -12,7 +14,7 @@ concurrency:
 jobs:
   qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -32,15 +34,22 @@ jobs:
           php "$src/test-motor.php"
           python3 - <<'PY'
           from pathlib import Path
-          import hashlib
+          import hashlib, os, re
           p=Path("paquete/stage")
           names=["motor-excel.php","fuentes.php","ejecucion.php","cron-excel-qa.php"]
           hashes="["+",".join("'"+n+"'=>'"+hashlib.sha256((p/n).read_bytes()).hexdigest()+"'" for n in names)+"]"
           source=Path("qa/excel-unificado/auditoria-qa.template.php").read_text()
           assert source.count("__QA_HASHES__")==1
-          Path("paquete/auditoria-excel-unificado-20261211.php").write_text(source.replace("__QA_HASHES__",hashes))
+          tag=os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"]
+          assert re.fullmatch(r"[0-9]+-[0-9]+",tag)
+          stage="excel-unificado-stage-20261211-v4-"+tag
+          page="auditoria-excel-unificado-20261211-v4-"+tag+".php"
+          assert source.count("excel-unificado-stage-20261211-v3")==1
+          Path("paquete",page).write_text(source.replace("__QA_HASHES__",hashes).replace("excel-unificado-stage-20261211-v3",stage))
+          Path("paquete/rutas.txt").write_text(stage+"\n"+page+"\n")
           PY
-          php -l paquete/auditoria-excel-unificado-20261211.php
+          php -l "paquete/$(sed -n '2p' paquete/rutas.txt)"
+          bash -n qa/excel-unificado/publicar-qa-ftps.sh
           printf 'Require all denied\nOptions -Indexes\n' > paquete/stage/.htaccess
           printf 'QA staging probe\n' > paquete/stage/probe.txt
       - name: Instalar FTPS
@@ -50,44 +59,4 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          test -n "$FTP_SERVER" && test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
-          stage=excel-unificado-stage-20261211-v3
-          page=auditoria-excel-unificado-20261211.php
-          ftp() {
-            timeout --kill-after=5s 100s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
-              set cmd:fail-exit yes;
-              set ftp:passive-mode true;
-              set ftp:ssl-force true;
-              set ftp:ssl-protect-data true;
-              set ftp:ssl-auth TLS;
-              set ftp:sync-mode true;
-              set ssl:verify-certificate yes;
-              set ssl:check-hostname yes;
-              set net:timeout 20;
-              set net:max-retries 2;
-              $1;
-              bye;"
-          }
-          ftp "cls -1 > antes/lista.txt; get index.php -o antes/index.php"
-          test -s antes/index.php
-          if grep -Eq "(^|/)($stage|$page)(/|$)" antes/lista.txt; then
-            echo "::error::Ruta QA ya existe, no sobrescribir"; exit 1
-          fi
-          ftp "mkdir $stage; put paquete/stage/.htaccess -o $stage/.htaccess; put paquete/stage/probe.txt -o $stage/probe.txt; get $stage/.htaccess -o despues/htaccess"
-          cmp paquete/stage/.htaccess despues/htaccess
-          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$stage/probe.txt")"
-          test "$code" = 403
-          for f in motor-excel.php fuentes.php ejecucion.php cron-excel-qa.php; do
-            ftp "put paquete/stage/$f -o $stage/$f; get $stage/$f -o despues/$f"
-            cmp "paquete/stage/$f" "despues/$f"
-          done
-          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$stage/motor-excel.php")"
-          test "$code" = 403
-          ftp "put paquete/$page -o $page; get $page -o despues/$page; get index.php -o despues/index.php"
-          cmp "paquete/$page" "despues/$page"
-          cmp antes/index.php despues/index.php
-          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$page")"
-          case "$code" in 302|303|401|403) ;; *) exit 1;; esac
-          echo 'Página administrativa QA publicada; instalar y auditar con sesión autorizada. No se modificó index.php ni motores productivos, cron, permisos o Excel.' >> "$GITHUB_STEP_SUMMARY"
+        run: bash qa/excel-unificado/publicar-qa-ftps.sh
