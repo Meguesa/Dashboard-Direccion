@@ -1,0 +1,1 @@
+Autorizacion de prueba aislada, sin sustituir produccion ni cron. 2026-12-11.

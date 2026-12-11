@@ -1,0 +1,93 @@
+name: Publicar auditoria privada Excel unificado QA
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - 'qa/excel-unificado/publicar-auditoria-qa-20261211.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring,zip,dom,xml,xmlreader,curl
+          coverage: none
+      - name: Verificar codigo y construir paquete fijo
+        run: |
+          set -euo pipefail
+          src=qa/excel-unificado
+          mkdir -p paquete/stage antes despues
+          for f in motor-excel.php fuentes.php ejecucion.php cron-excel-qa.php; do
+            php -l "$src/$f"
+            cp "$src/$f" paquete/stage/
+          done
+          php "$src/test-motor.php"
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path("paquete/stage")
+          names=["motor-excel.php","fuentes.php","ejecucion.php","cron-excel-qa.php"]
+          hashes="["+",".join("'"+n+"'=>'"+hashlib.sha256((p/n).read_bytes()).hexdigest()+"'" for n in names)+"]"
+          source=Path("qa/excel-unificado/auditoria-qa.template.php").read_text()
+          assert source.count("__QA_HASHES__")==1
+          Path("paquete/auditoria-excel-unificado-20261211.php").write_text(source.replace("__QA_HASHES__",hashes))
+          PY
+          php -l paquete/auditoria-excel-unificado-20261211.php
+          printf 'Require all denied\nOptions -Indexes\n' > paquete/stage/.htaccess
+          printf 'QA staging probe\n' > paquete/stage/probe.txt
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar exclusivamente archivos nuevos QA
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$FTP_SERVER" && test -n "$FTP_USERNAME" && test -n "$FTP_PASSWORD"
+          stage=excel-unificado-stage-20261211-v3
+          page=auditoria-excel-unificado-20261211.php
+          ftp() {
+            timeout --kill-after=5s 100s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+              set cmd:fail-exit yes;
+              set ftp:passive-mode true;
+              set ftp:ssl-force true;
+              set ftp:ssl-protect-data true;
+              set ftp:ssl-auth TLS;
+              set ftp:sync-mode true;
+              set ssl:verify-certificate yes;
+              set ssl:check-hostname yes;
+              set net:timeout 20;
+              set net:max-retries 2;
+              $1;
+              bye;"
+          }
+          ftp "cls -1 > antes/lista.txt; get index.php -o antes/index.php"
+          test -s antes/index.php
+          if grep -Eq "(^|/)($stage|$page)(/|$)" antes/lista.txt; then
+            echo "::error::Ruta QA ya existe, no sobrescribir"; exit 1
+          fi
+          ftp "mkdir $stage; put paquete/stage/.htaccess -o $stage/.htaccess; put paquete/stage/probe.txt -o $stage/probe.txt; get $stage/.htaccess -o despues/htaccess"
+          cmp paquete/stage/.htaccess despues/htaccess
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$stage/probe.txt")"
+          test "$code" = 403
+          for f in motor-excel.php fuentes.php ejecucion.php cron-excel-qa.php; do
+            ftp "put paquete/stage/$f -o $stage/$f; get $stage/$f -o despues/$f"
+            cmp "paquete/stage/$f" "despues/$f"
+          done
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$stage/motor-excel.php")"
+          test "$code" = 403
+          ftp "put paquete/$page -o $page; get $page -o despues/$page; get index.php -o despues/index.php"
+          cmp "paquete/$page" "despues/$page"
+          cmp antes/index.php despues/index.php
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$page")"
+          case "$code" in 302|303|401|403) ;; *) exit 1;; esac
+          echo 'Página administrativa QA publicada; instalar y auditar con sesión autorizada. No se modificó index.php ni motores productivos, cron, permisos o Excel.' >> "$GITHUB_STEP_SUMMARY"

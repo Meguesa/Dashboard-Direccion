@@ -31,3 +31,5 @@ check($r['estado']==='INCIDENCIA'&&$cache['prueba-2026']['etag']==='A','cambio c
 $etag='D';$r=xuSync($source,$metadata,$download,fn()=>throw new RuntimeException('FALLO_CONTROL'),$read,$publish);
 check($r['estado']==='INCIDENCIA'&&$cache['prueba-2026']['etag']==='A','conservar cache');
 echo "OK: pruebas sinteticas de control y cache; no implican conciliacion productiva.\n";
+
+check(xuCount('-5',true)===-5,'crecimiento neto negativo permitido');
