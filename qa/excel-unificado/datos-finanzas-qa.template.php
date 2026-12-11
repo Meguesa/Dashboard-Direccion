@@ -1,0 +1,199 @@
+<?php
+declare(strict_types=1);
+/* Read-only compatibility layer for the existing Dashboard finance readers.
+ * Not an Excel reader, cache writer, scheduler or fallback to BI lists.
+ */
+const UQ_DIR='/home/juanpab1/bi-ingresos-privado/excel-unificado-qa';
+const UQ_BUILD='20261211-qa-3';
+const UQ_MOTOR_HASH='__MOTOR_HASH__';
+function uqMonthKey(string $m):bool{return (bool)preg_match('/^20\d{2}-(0[1-9]|1[0-2])$/D',$m);}
+function uqYearKey(string $y):bool{return (bool)preg_match('/^20\d{2}$/D',$y);}
+function uqOnly(array $a,array $keys):array{return array_intersect_key($a,array_flip($keys));}
+function uqRead(string $name):array{
+    if(!preg_match('/^(unificado_estado|xu_ingresos-20\d{2}-(0[1-9]|1[0-2])|xu_egresos-20\d{2})\.json$/D',$name))throw new RuntimeException('ARCHIVO_NO_AUTORIZADO');
+    $p=UQ_DIR.'/'.$name;
+    if(is_link($p)||!is_file($p)||filesize($p)>64000000)return [];
+    $a=json_decode((string)file_get_contents($p),true);
+    return is_array($a)?$a:[];
+}
+function uqSources(array $s,string $area):array{
+    $list=$s['catalogos'][$area]['fuentes']??[];$out=[];
+    foreach($list as $key){
+        if(!is_string($key)||!str_starts_with($key,$area.'-'))continue;
+        $period=substr($key,strlen($area)+1);
+        if($area==='ingresos'?!uqMonthKey($period):!uqYearKey($period))continue;
+        $out[$key]=$period;
+    }ksort($out);return $out;
+}
+function uqCache(array $s,string $area,string $key):?array{
+    if(!isset(uqSources($s,$area)[$key]))return null;
+    $c=uqRead('xu_'.$key.'.json');
+    if(empty($c['id'])||empty($c['etag'])||!is_string($c['sha256']??null)||!preg_match('/^[a-f0-9]{64}$/D',$c['sha256'])||($c['schema']??null)!==UQ_BUILD.'-'.$area||!is_array($c['data']??null)||empty($c['verificadoUTC']))return null;
+    return $c;
+}
+function uqStatus(array $s,string $key,array $c):array {
+    $status=$s['fuentes'][$key]['estado']??'PENDIENTE';
+    $t=strtotime((string)($c['verificadoUTC']??''));
+    $old=!in_array($status,['VALIDADO','SIN_CAMBIOS'],true)||$t===false||time()-$t>1200;
+    return ['cacheDisponible'=>true,'estado'=>$old?'ultima_validada_con_actualizacion_pendiente':'validado','antigua'=>$old,'verificadoUTC'=>$c['verificadoUTC'],'generadoUTC'=>$c['verificadoUTC'],'excel'=>['etag'=>$c['etag'],'sha256'=>$c['sha256']]];
+}
+function uqIncomePayload(array $c,string $m):?array {
+    $d=$c['data']??[];$rows=$d['movimientos']??null;
+    if(($d['validado']??false)!==true||($d['mes']??null)!==$m||($d['diferenciaCentavos']??null)!==0||!is_array($rows)||count($rows)!==($d['registros']??null))return null;
+    $a=uqOnly($d,['validado','mes','registros','total','totalCentavos','totalCaratula','diferenciaCentavos','porBanco','porCategoriaCentavos','porBancoCategoriaCentavos','errores','celdaControl']);
+    return ['mes'=>$m,'auditoria'=>$a,'movimientos'=>$rows,'excel'=>['etag'=>$c['etag'],'sha256'=>$c['sha256']],'generadoUTC'=>$c['verificadoUTC'],'verificadoUTC'=>$c['verificadoUTC']];
+}
+function uqExpensePayload(array $c,string $m):?array{
+    $d=$c['data']['meses'][$m]??null;
+    $a=$d['auditoria']??[];$rows=$d['movimientos']??null;
+    if(($d['mes']??null)!==$m||($a['validado']??false)!==true||!in_array($a['control']??null,['TABLA_COMPLETA_SIN_FILTROS','AUTOFILTRO_COMPLETO_SUM_CONCILIADO'],true)||!is_array($rows)||count($rows)!==($a['registros']??null)||empty($d['hashContenido']))return null;
+    return ['mes'=>$m,'auditoria'=>uqOnly($a,['validado','registros','totales','totalesMicros','control','advertencias','errores','camposAusentes']),'movimientos'=>$rows,'hashContenido'=>$d['hashContenido'],'verificadoUTC'=>$c['verificadoUTC']];
+}
+function hsMetaDesdeFilas(iterable $filas, string $mes):array {
+    $areas=['Panteon','Servicios CH','Servicios AF','Total Service'];
+    $enTabla=false;$reales=null;$metas=null;$filaMeta=null;$advertencias=[];
+    $normal=static function($valor):string {
+        $valor=hsText($valor);
+        return trim((string)preg_replace('/\s+/u',' ',strtr($valor,['Á'=>'A','É'=>'E','Í'=>'I','Ó'=>'O','Ú'=>'U'])));
+    };
+    foreach($filas as [$fila,$valores,$formulas]){
+        if($fila>100)break;
+        $etiqueta=$normal($valores[1]??'');
+        if($etiqueta==='BANCOS'){
+            $titulos=[];
+            for($col=2;$col<=6;$col++)$titulos[]=$normal($valores[$col]??'');
+            if($titulos===['PANTEON','SERVICIOS CH','SERVICIOS AF','TOTAL SERVICE','TOTAL']){
+                $enTabla=true;$reales=null;$metas=null;
+            }
+            continue;
+        }
+        if(!$enTabla||!in_array($etiqueta,['INGRESO TOTAL','META'],true))continue;
+        $cantidades=[];
+        for($col=2;$col<=6;$col++){
+            $valor=$valores[$col]??null;
+            if(!is_numeric($valor)||trim((string)$valor)===''){
+                throw new RuntimeException('La caratula tiene un valor de cobranza o meta invalido.');
+            }
+            $centavos=hsCents($valor);
+            if($centavos<0)throw new RuntimeException('La caratula tiene un importe negativo en sus metas.');
+            $cantidades[]=$centavos;
+        }
+        $sumatoriaAreas=array_sum(array_slice($cantidades,0,4));
+        if($sumatoriaAreas!==$cantidades[4]){
+            if($etiqueta==='INGRESO TOTAL'){
+                throw new RuntimeException('Los reales de la caratula difieren de la suma por area.');
+            }
+            // Algunas caratulas historicas publican una meta TOTAL diferente de
+            // la suma de las cuatro metas por area. Respetar el TOTAL original,
+            // sin modificar ninguno de los valores y registrando la discrepancia.
+            $advertencias[]=[
+                'codigo'=>'META_TOTAL_DIFIERE_AREAS',
+                'diferenciaCentavos'=>$cantidades[4]-$sumatoriaAreas,
+                'totalCaratula'=>$cantidades[4]/100,
+                'sumaAreas'=>$sumatoriaAreas/100
+            ];
+        }
+        if($etiqueta==='INGRESO TOTAL')$reales=$cantidades;
+        else{$metas=$cantidades;$filaMeta=$fila;}
+        if($reales!==null&&$metas!==null)break;
+    }
+    if(!$enTabla||$reales===null||$metas===null||$metas[4]<=0){
+        throw new RuntimeException('Faltan las cuatro metas o el total en la caratula.');
+    }
+    $registros=[];
+    foreach($areas as $i=>$area){
+        $registros[]=[
+            'mes'=>$mes,'area'=>$area,'metaMensual'=>$metas[$i]/100,
+            'realCaratula'=>$reales[$i]/100,'activo'=>true,
+            'metaTotalCaratula'=>$metas[4]/100,
+            'realTotalCaratula'=>$reales[4]/100,
+            'fuenteOrigen'=>'excel_original_caratula'
+        ];
+    }
+    return ['mes'=>$mes,'metas'=>$registros,'metaTotal'=>$metas[4]/100,
+        'realTotal'=>$reales[4]/100,'filaMeta'=>$filaMeta,
+        'advertencias'=>$advertencias];
+}
+
+function uqMetaPayload(array $c,string $m):array{
+    $no=['mes'=>$m,'validado'=>false,'fuente'=>'EXCEL_ORIGINAL_CARATULA','biMetasCobranza'=>false,'motivo'=>'CARATULA_NO_VALIDADA'];
+    if(uqIncomePayload($c,$m)===null||!is_array($c['data']['filasMetaCaratula']??null))return $no;
+    try{
+        $out=hsMetaDesdeFilas($c['data']['filasMetaCaratula'],$m);
+        return $out+['validado'=>true,'estado'=>'validado','fuente'=>'EXCEL_ORIGINAL_CARATULA','biMetasCobranza'=>false,'excelSha256'=>$c['sha256'],'excelEtag'=>$c['etag'],'verificadoUTC'=>$c['verificadoUTC'],'mismoSnapshotIngresos'=>true];
+    }catch(Throwable $e){return $no;}
+}
+function uqManifest(array $s,string $area):array{
+    $months=[];$archives=[];$last=null;
+    foreach(uqSources($s,$area) as $key=>$period){
+        $c=uqCache($s,$area,$key);
+        if($c===null){
+            if($area==='ingresos')$months[$period]=['mes'=>$period,'estado'=>'no_disponible','cacheDisponible'=>false];
+            else $archives[$period]=['estado'=>'no_disponible'];
+            continue;
+        }
+        $st=uqStatus($s,$key,$c);
+        if($area==='ingresos'){
+            $d=uqIncomePayload($c,$period);
+            $months[$period]=$d===null?['mes'=>$period,'estado'=>'no_disponible','cacheDisponible'=>false]:$st+['mes'=>$period,'auditoria'=>$d['auditoria']];
+            unset($d);
+        }else{
+            $archives[$period]=['estado'=>$st['estado'],'verificadoUTC'=>$st['verificadoUTC']];
+            foreach($c['data']['meses']??[] as $m=>$unused){
+                if(!is_string($m)||!uqMonthKey($m)||substr($m,0,4)!==$period)continue;
+                $d=uqExpensePayload($c,$m);
+                $months[$m]=$d===null?['mes'=>$m,'estado'=>'no_disponible','cacheDisponible'=>false]:$st+['mes'=>$m,'auditoria'=>$d['auditoria'],'hashContenido'=>$d['hashContenido']];
+                unset($d);
+            }unset($unused);
+        }
+        if($last===null||strcmp($c['verificadoUTC'],$last)>0)$last=$c['verificadoUTC'];
+        unset($c);
+    }ksort($months);
+    return ['build'=>UQ_BUILD.'-finance-ui','fuente'=>$area==='ingresos'?'EXCEL_ORIGINAL':'EXCEL_ORIGINAL_EGRESOS','biIngresos'=>false,'biEgresos'=>false,'puedeActualizar'=>false,'servidorUTC'=>gmdate('c'),'verificadoUTC'=>$last,'meses'=>$months,'archivos'=>$archives,'qa'=>true];
+}
+if(PHP_SAPI==='cli'){
+    if(($argv[1]??'')!=='--test'||empty($argv[2]))exit(1);
+    require $argv[2];
+    $base=['id'=>'synthetic','etag'=>'A','sha256'=>str_repeat('a',64),'verificadoUTC'=>'2026-12-11T18:00:00+00:00'];
+    $d=$base+['data'=>['validado'=>true,'mes'=>'2026-09','diferenciaCentavos'=>0,'registros'=>1,'totalCentavos'=>100,'total'=>1,'movimientos'=>[['mes'=>'2026-09','centavos'=>100]],'filasMetaCaratula'=>[[5,[1=>'BANCOS',2=>'Panteon',3=>'Servicios CH',4=>'Servicios AF',5=>'Total Service',6=>'TOTAL'],[]],[6,[1=>'INGRESO TOTAL',2=>1,3=>2,4=>3,5=>4,6=>10],[]],[7,[1=>'META',2=>2,3=>3,4=>4,5=>5,6=>14],[]]]]];
+    if(uqIncomePayload($d,'2026-09')===null||uqIncomePayload($d,'2026-08')!==null)throw new RuntimeException('Prueba ingreso');
+    $m=uqMetaPayload($d,'2026-09');if(empty($m['validado'])||$m['metaTotal']!==14||count($m['metas'])!==4||$m['excelEtag']!=='A')throw new RuntimeException('Prueba metas');
+    $e=$base+['data'=>['meses'=>['2022-12'=>['mes'=>'2022-12','auditoria'=>['validado'=>true,'control'=>'AUTOFILTRO_COMPLETO_SUM_CONCILIADO','registros'=>1,'totalesMicros'=>['importe'=>1000000,'pagado'=>1000000,'porPagar'=>0]],'movimientos'=>[['mesHoja'=>'2022-12']],'hashContenido'=>'synthetic']]]];
+    if(uqExpensePayload($e,'2022-12')===null||uqExpensePayload($e,'2022-11')!==null)throw new RuntimeException('Prueba egreso historico');
+    if(uqMonthKey('../config')||uqYearKey('2026.php'))throw new RuntimeException('Prueba acceso');
+    echo "OK: compatibilidad financiera, metas del mismo snapshot y periodos ausentes.\n";exit;
+}
+require_once dirname(__DIR__).'/includes/bootstrap.php';
+require_once dirname(__DIR__).'/includes/portal-access.php';
+portal_require_authentication();
+if(strtolower(trim((string)(portal_user()['email']??'')))!=='gabriel.guerra@juanpablo.com.mx'||!portal_user_can_tool('dashboard')){http_response_code(403);exit('QA restringida.');}
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store, max-age=0');header('X-Content-Type-Options: nosniff');header('X-Robots-Tag: noindex, nofollow');
+if(($_SERVER['REQUEST_METHOD']??'')!=='GET'){http_response_code(405);exit('{"error":"SOLO_LECTURA"}');}
+session_write_close();
+try{
+    $motor=UQ_DIR.'/motor-excel.php';
+    if(realpath(UQ_DIR)!==UQ_DIR||is_link($motor)||!is_file($motor)||!hash_equals(UQ_MOTOR_HASH,(string)hash_file('sha256',$motor)))throw new RuntimeException('MOTOR_QA_NO_CERTIFICADO');
+    require_once $motor;
+    $area=$_GET['area']??'';$mode=$_GET['modo']??'manifest';
+    if(!in_array($area,['ingresos','egresos'],true)||!is_string($mode))throw new RuntimeException('AREA_INVALIDA');
+    $s=uqRead('unificado_estado.json');
+    if($mode==='manifest')$out=uqManifest($s,$area);
+    elseif($mode==='detalle'){
+        $m=$_GET['mes']??'';if(!is_string($m)||!uqMonthKey($m))throw new RuntimeException('MES_INVALIDO');
+        $key=$area.'-'.($area==='ingresos'?$m:substr($m,0,4));$c=uqCache($s,$area,$key);
+        $out=$c===null?null:($area==='ingresos'?uqIncomePayload($c,$m):uqExpensePayload($c,$m));
+        if($out===null){http_response_code(409);$out=['mes'=>$m,'estado'=>'no_disponible','mensaje'=>'Información no disponible'];}
+    }elseif($mode==='metas'&&$area==='ingresos'){
+        $raw=$_GET['meses']??'';if(!is_string($raw))throw new RuntimeException('MESES_INVALIDOS');
+        $list=array_values(array_unique(explode(',',$raw)));
+        if(count($list)<1||count($list)>3)throw new RuntimeException('MESES_INVALIDOS');
+        $months=[];foreach($list as $m){
+            if(!uqMonthKey($m))throw new RuntimeException('MES_INVALIDO');
+            $c=uqCache($s,'ingresos','ingresos-'.$m);
+            $months[$m]=$c===null?['mes'=>$m,'validado'=>false,'motivo'=>'CACHE_NO_DISPONIBLE']:uqMetaPayload($c,$m);
+            unset($c);
+        }$out=['ok'=>true,'fuente'=>'EXCEL_ORIGINAL_CARATULA','biMetasCobranza'=>false,'meses'=>$months];
+    }else{http_response_code(405);$out=['error'=>'SOLO_LECTURA'];}
+    echo json_encode($out,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+}catch(Throwable $e){http_response_code(409);echo json_encode(['error'=>'DATOS_QA_NO_DISPONIBLES']);}

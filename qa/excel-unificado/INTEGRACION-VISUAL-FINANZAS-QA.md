@@ -1,0 +1,6 @@
+# Fase 1 de integración visual del motor Excel unificado
+- 40/40 archivos procesados en QA, incluidos Egresos 2022/2023. Esta fase no sustituye producción.
+- Obtener index y activos JS vigentes por FTPS (solo lectura). Preservar HTML, CSS, Servicios/Parque y origen de Ventas/Marketing. Publicar únicamente rutas nuevas de QA. Cancelar si contratos de interfaz o activos no coinciden.
+- API financiera de solo lectura, restringida al administrador de pruebas. Lee las cachés xu existentes del motor único, nunca Graph ni las listas BI de Finanzas, sin generar otra caché en servidor. Las metas se calculan de las filas de carátula del mismo snapshot y se verifican con eTag y SHA.
+- Adaptar únicamente lectores financieros y namespaces del navegador; aceptar controles históricos verificados. Si faltan datos, conservar la señal de no disponibilidad; si caducaron, indicar última versión validada. No actualizar caché desde la interfaz.
+- Pendientes: verificar resultados de UI con los originales y con producción en cortes iguales, corregir/adaptar Ventas/Contratos/Marketing y metas de ventas, resolver discrepancias de negocio y probar scheduler único. No modificar cron ni Power Automate en esta fase.
