@@ -174,7 +174,7 @@ function uqMarketing(array $s):array {
     return $out;
 }
 /* Aggregate-only commercial reconciliation. This is not activation of the sales reader. */
-function uqCommercialPayload(array $c,string $year):array {
+function uqCommercialPayload(array $c,string $year,bool $details=false):array {
     $d=$c['data']??[];$audit=$d['auditoria']??[];
     if(!is_array($d['registros']??null)||!is_array($audit['meses']??null)||!empty($audit['incidencias']))throw new RuntimeException('VENTAS_NO_CONCILIADAS');
     $by=[];$seen=[];
@@ -199,9 +199,20 @@ function uqCommercialPayload(array $c,string $year):array {
     }
     if(count($out)!==count($by))throw new RuntimeException('VENTAS_MES_FALTANTE');
     ksort($out);
-    return ['meses'=>$out,'detalleUiDisponible'=>($audit['uiDetalle']['disponible']??false)===true,'listoParaActivar'=>false];
+    $result=['meses'=>$out,'detalleUiDisponible'=>($audit['uiDetalle']['disponible']??false)===true,'listoParaActivar'=>false];
+    if($details){
+        $result['registros']=[];
+        foreach($d['registros'] as $r){
+            if(!is_string($r['asesor']??null)||trim($r['asesor'])===''||($r['tipoRegistro']??null)!=='Mensual'||!is_numeric($r['montoVenta']??null)||(float)$r['montoVenta']<0)throw new RuntimeException('ASESOR_NO_CERTIFICADO');
+            foreach(['serviciosAf','serviciosCh','propiedades','nichos','tsTsc','totalUnidades'] as $f)
+                if(!is_numeric($r[$f]??null)||!is_finite((float)$r[$f])||(float)$r[$f]<0)throw new RuntimeException('UNIDADES_NO_CERTIFICADAS');
+            if(isset($r['metaMensual'])&&(!is_numeric($r['metaMensual'])||(float)$r['metaMensual']<0))throw new RuntimeException('META_ASESOR_INVALIDA');
+            $result['registros'][]=uqOnly($r,['id','mes','asesor','tipoRegistro','montoVenta','metaMensual','serviciosAf','serviciosCh','propiedades','nichos','tsTsc','totalUnidades','hojaOrigen','filaOrigen'])+['fuenteOrigen'=>'excel_unificado_comercial'];
+        }
+    }
+    return $result;
 }
-function uqContractAuditPayload(array $c):array{
+function uqContractAuditPayload(array $c,bool $details=false):array{
     $a=$c['data']['auditoria']??[];
     if(!is_array($a['porMes']??null))throw new RuntimeException('CONTRATOS_AUDITORIA_AUSENTE');
     $out=[];
@@ -212,19 +223,36 @@ function uqContractAuditPayload(array $c):array{
         if(!isset($r['candidatos']))throw new RuntimeException('CONTRATOS_CONTROL_AUSENTE');
         $out[$m]=uqOnly($r,$fields)+['contratosUnicosNoRepetidos'=>0,'filasRepetidasIgnoradas'=>0];
     }
-    return ['meses'=>$out,'listoParaActivar'=>false];
+    $result=['meses'=>$out,'listoParaActivar'=>false];
+    if($details){
+        // Only the exercise being migrated, and only the fields used by the authenticated contract table.
+        if(!is_array($c['data']['registros']??null))throw new RuntimeException('CONTRATOS_DETALLE_AUSENTE');
+        $records=[];$seen=[];$counts=[];
+        foreach($c['data']['registros'] as $r){
+            $m=$r['mes']??null;
+            if(!is_string($m)||!uqMonthKey($m)||substr($m,0,4)!=='2026')continue;
+            $id=$r['id']??null;
+            if(!is_string($id)||isset($seen[$id])||!isset($out[$m])||($r['repeticionesOrigen']??null)!==1||!in_array($r['hojaOrigen']??null,['LOTES','CHURUBUSCO','AGUA FRIA'],true)||!is_string($r['numeroContrato']??null)||!is_string($r['fechaContrato']??null)||substr($r['fechaContrato'],0,7)!==$m)throw new RuntimeException('CONTRATO_DETALLE_INVALIDO');
+            if(isset($r['importeContrato'])&&(!is_numeric($r['importeContrato'])||!is_finite((float)$r['importeContrato'])))throw new RuntimeException('CONTRATO_IMPORTE_INVALIDO');
+            $seen[$id]=true;$counts[$m]=($counts[$m]??0)+1;
+            $records[]=uqOnly($r,['id','mes','fechaContrato','numeroContrato','cliente','tipoServicio','claveProducto','descripcionProducto','hojaOrigen','importeContrato','estadoFuente','integridad','ventaVigenteConfirmada']);
+        }
+        foreach($out as $m=>$row)if(substr($m,0,4)==='2026'&&($counts[$m]??0)!==$row['contratosUnicosNoRepetidos'])throw new RuntimeException('CONTRATOS_DETALLE_NO_COINCIDE');
+        $result['registros2026']=$records;
+    }
+    return $result;
 }
-function uqCommercial(array $s):array{
+function uqCommercial(array $s,bool $details=false):array{
     $out=['ok'=>true,'fuente'=>'EXCEL_UNIFICADO_CONCILIACION_COMERCIAL','ventas'=>[],'contratos'=>null,'archivos'=>[]];
     foreach(uqSources($s,'ventas') as $key=>$year){
         $c=uqCache($s,'ventas',$key);
         if($c===null)continue;
-        $out['ventas'][$year]=uqCommercialPayload($c,$year);
+        $out['ventas'][$year]=uqCommercialPayload($c,$year,$details&&$year==='2026');
         $out['archivos'][$key]=uqStatus($s,$key,$c);
     }
     $key='contratos-todo';$c=uqCache($s,'contratos',$key);
     if($c!==null){
-        $out['contratos']=uqContractAuditPayload($c);
+        $out['contratos']=uqContractAuditPayload($c,$details);
         $out['archivos'][$key]=uqStatus($s,$key,$c);
     }
     if(!$out['ventas'])throw new RuntimeException('VENTAS_CACHE_NO_DISPONIBLE');
@@ -282,7 +310,15 @@ if(PHP_SAPI==='cli'){
     $contract=['data'=>['auditoria'=>['porMes'=>['2026-12'=>['candidatos'=>20,'contratosUnicosNoRepetidos'=>20]]],'registros'=>[['cliente'=>'DATO_PRIVADO']]]];
     $r=uqContractAuditPayload($contract);
     if($r['meses']['2026-12']['filasRepetidasIgnoradas']!==0||$r['listoParaActivar']!==false||str_contains(json_encode($r),'DATO_PRIVADO'))throw new RuntimeException('CONTRATOS_PRUEBA_PRIVACIDAD');
-    echo "OK: Finanzas, Marketing, controles comerciales exactos, duplicados y privacidad contractual.\n";exit;
+    $sale['data']['registros'][0]+= ['asesor'=>'Asesor prueba','tipoRegistro'=>'Mensual','metaMensual'=>null,'serviciosAf'=>0,'serviciosCh'=>0,'propiedades'=>0,'nichos'=>0,'tsTsc'=>0,'totalUnidades'=>0];
+    $v=uqCommercialPayload($sale,'2026',true);
+    if(count($v['registros'])!==1||$v['registros'][0]['metaMensual']!==null||$v['registros'][0]['fuenteOrigen']!=='excel_unificado_comercial')throw new RuntimeException('VENTAS_ADAPTADOR_PRUEBA');
+    $ct=['data'=>['auditoria'=>['porMes'=>['2026-12'=>['candidatos'=>1,'contratosUnicosNoRepetidos'=>1]]],'registros'=>[['id'=>'fixture1','mes'=>'2026-12','fechaContrato'=>'2026-12-03','numeroContrato'=>'AF-TEST-1','cliente'=>'Cliente sintético','hojaOrigen'=>'AGUA FRIA','repeticionesOrigen'=>1,'importeContrato'=>100,'ventaVigenteConfirmada'=>false,'campoPrivadoNoNecesario'=>'NO_ENVIAR']]]];
+    $v=uqContractAuditPayload($ct,true);
+    if(count($v['registros2026'])!==1||$v['registros2026'][0]['ventaVigenteConfirmada']!==false||str_contains(json_encode($v),'NO_ENVIAR'))throw new RuntimeException('CONTRATOS_ADAPTADOR_PRUEBA');
+    $ct['data']['auditoria']['porMes']['2026-12']['contratosUnicosNoRepetidos']=2;
+    try{uqContractAuditPayload($ct,true);throw new RuntimeException('CONTEO_NO_DETECTADO');}catch(RuntimeException $e){if($e->getMessage()!=='CONTRATOS_DETALLE_NO_COINCIDE')throw $e;}
+    echo "OK: Finanzas, Marketing, ventas de Excel y detalle contractual validado sin afirmar vigencia.\n";exit;
 }
 require_once dirname(__DIR__).'/includes/bootstrap.php';
 require_once dirname(__DIR__).'/includes/portal-access.php';
@@ -300,8 +336,8 @@ try{
     if(!in_array($area,['ingresos','egresos','marketing','comercial'],true)||!is_string($mode))throw new RuntimeException('AREA_INVALIDA');
     $s=uqRead('unificado_estado.json');
     if($area==='comercial'){
-        if($mode!=='conciliacion')throw new RuntimeException('COMERCIAL_MODO_INVALIDO');
-        $out=uqCommercial($s);
+        if(!in_array($mode,['conciliacion','integracion'],true))throw new RuntimeException('COMERCIAL_MODO_INVALIDO');
+        $out=uqCommercial($s,$mode==='integracion');
     }elseif($area==='marketing'){
         if($mode!=='datos')throw new RuntimeException('MARKETING_MODO_INVALIDO');
         $out=uqMarketing($s);

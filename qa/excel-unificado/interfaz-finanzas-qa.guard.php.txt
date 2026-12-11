@@ -48,9 +48,12 @@ function qvTransform(string $name,string $s):string{
         foreach(['sumarMarketingCampo','calcularMarketingCostoPorLead','calcularMarketingCostoPorVenta','calcularMarketingRoi','obtenerResumenMarketingMes','agruparMarketingMedios','agruparMarketingRedes','renderDetalleMarketing','renderTablaMarketingVentaMeta','renderGraficaMarketingVentaMeta','renderResumenMarketingRedes'] as $f)
             if(!str_contains($s,'function '.$f.'('))throw new RuntimeException('RENDER_MARKETING_INCOMPATIBLE');
         $s.="\n".base64_decode(QV_MARKETING_RENDER,true)."\n";
-        foreach(['renderDetalleVentas','sumarVentasPrevision','sumarVentasUiPeriodo','sumarMetaPrevisionMensual','sumarMetaUiMensual','contarContratos'] as $f)
+        foreach(['renderDetalleVentas','sumarVentasPrevision','sumarVentasUiPeriodo','sumarMetaPrevisionMensual','sumarMetaUiMensual','contarContratos','sumarVentas','obtenerVentasPorAsesorBase','obtenerUnidadesVenta','obtenerVentasMensuales','obtenerMetasVentasMes','renderTablaVentasContratos','calcularTicketsPromedioVentasPorTipo'] as $f)
             if(!str_contains($s,'function '.$f.'('))throw new RuntimeException('CONCILIACION_COMERCIAL_INCOMPATIBLE');
         $s.="\n".str_replace('__COMERCIAL_API__',QV_ENDPOINT,base64_decode(QV_COMMERCIAL_RECON,true))."\n";
+    }
+    if(str_contains($s,'function pintarVentas(periodo) {')){
+        $s=qvOnce($s,'function pintarVentas(periodo) {','function pintarVentas(periodo) {'."\n".'    if(periodo.anio===2026 && typeof window.qaPintarComparativoComercial==="function"){window.qaPintarComparativoComercial(periodo);return;}','COMPARATIVO_COMERCIAL');
     }
     return $s;
 }
@@ -69,12 +72,14 @@ if(PHP_SAPI==='cli'){
        'dashboard-annual-history.js'=>'dashboard-annual-history.js','auth.js'=>'auth.js'];
     foreach(QV_ASSETS as $asset)if(preg_match('/^graph(?:[-_.].*)?\.js$/D',$asset)){$fixtures['graph.js']=$asset;break;}
     if(!isset($fixtures['graph.js']))throw new RuntimeException('GRAPH_FIXTURE_NO_LISTADO');
+    foreach(QV_ASSETS as $asset)if(preg_match('/^dashboard-yoy-comparison(?:[-_.].*)?\.js$/D',$asset)){$fixtures['dashboard-yoy-comparison.js']=$asset;break;}
     foreach($fixtures as $source=>$name){
         if(!in_array($name,QV_ASSETS,true))throw new RuntimeException('ACTIVO_FIXTURE_NO_LISTADO');
         $out=qvTransform($name,(string)file_get_contents(rtrim($argv[2],'/').'/'.$source));
         if(isset($argv[3]))file_put_contents(rtrim($argv[3],'/').'/'.$source,$out);
     }
-    echo "OK: adaptadores de scripts, namespaces y referencias de finanzas.\n";exit;
+    if(isset($argv[4])&&isset($argv[3]))file_put_contents(rtrim($argv[3],'/').'/app-referencia.js',qvTransform('app-modalidad-ventas-capillas-20261210-v1.js',(string)file_get_contents($argv[4])));
+    echo "OK: adaptadores de scripts, namespaces y referencias comerciales y financieras.\n";exit;
 }
 require_once dirname(__DIR__).'/includes/bootstrap.php';
 require_once dirname(__DIR__).'/includes/portal-access.php';
