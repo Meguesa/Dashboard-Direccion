@@ -22,7 +22,12 @@ if active.count(marker)!=1 or "__jjpMarketingExcelLiveV2" not in active:
 marketing=active[:active.index(marker)]
 # Preserve the already-functioning Marketing reader, with its banner removed.
 out.mkdir(exist_ok=True)
-(out/new).write_text(marketing+"\n\n"+(root/"comparativas.js").read_text(encoding="utf-8")+"\n",encoding="utf-8")
+api=f"comparativa-contratos-{tag}.php"
+comparison=(root/"comparativas.js").read_text(encoding="utf-8")
+if comparison.count("__CONTRATOS_API__")!=1:raise RuntimeError("Contract API marker mismatch")
+(out/api).write_bytes((root/"contratos-diarios.php").read_bytes())
+(out/"api.txt").write_text(api+"\n")
+(out/new).write_text(marketing+"\n\n"+comparison.replace("__CONTRATOS_API__",api)+"\n",encoding="utf-8")
 (out/"index.php").write_bytes(index.replace(needle,"/dashboard/"+new,1).encode("utf-8"))
 (out/"activo.txt").write_text(new+"\n")
 print("Only the Marketing diagnostic was removed; the actual entry points to one versioned asset with flexible comparison controls.")

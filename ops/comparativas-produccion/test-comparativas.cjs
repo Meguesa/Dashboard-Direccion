@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {localDay,plan,months,sum,numeric,exactAmount,finance,restaurarTipografiaIngresos}=require("./comparativas.js");
+const {localDay,plan,months,sum,numeric,exactAmount,finance,contracts,contractDataValid,marketing,service,metricSupported,variance,restaurarTipografiaIngresos}=require("./comparativas.js");
 assert.equal(localDay("2026-12-11"),"2026-12-11");
 assert.equal(localDay("2026-12-12T03:00:00Z"),"2026-12-11");
 assert.equal(localDay("2026-02-30"),null);
@@ -40,3 +40,35 @@ restaurarTipografiaIngresos({getElementById:id=>kpis[id]});
 for(const id of ["pageIngresosTotal","pageIngresosReal","pageIngresosCumplimiento","pageIngresosRegistros"])assert.equal(kpis[id].style.fontSize,"");
 assert.equal(kpis.pageIngresosPromedio.style.fontSize,"1rem");
 console.log("OK: tipografia original de Ingresos restaurada solo para valores numericos.");
+
+const x={ok:true,fuente:"CONTRATOS_ORIGINALES_AGREGADOS",soloLectura:true,aportaTotalComercial:false,vigenciaCertificada:false,verificadoUTC:"2026-12-11T16:40:21Z",antigua:true,
+meses:{"2025-12":{contratos:1,nominalCentavos:10000,sinImporte:0},"2026-12":{contratos:2,nominalCentavos:20000,sinImporte:1}},
+dias:{"2025-12-04":{contratos:1,nominalCentavos:10000,sinImporte:0},"2026-12-05":{contratos:1,nominalCentavos:20000,sinImporte:0},"2026-12-06":{contratos:1,nominalCentavos:0,sinImporte:1}}};
+assert.equal(contractDataValid(x),true);
+const pair=plan("daily","2026-12-05","2025-12-05","2026-12-11");
+assert.equal(contracts("contratos",pair.a,x).value,1);
+assert.equal(contracts("contratos",pair.b,x).value,0);
+assert.equal(contracts("nominal",pair.a,x).value,200);
+assert.equal(contracts("nominal",plan("daily","2026-12-06","2025-12-05","2026-12-11").a,x).value,null);
+assert.equal(contracts("contratos",plan("monthly","2026-12","2025-12","2026-12-11").a,x).value,2);
+assert.equal(contracts("nominal",plan("monthly","2026-12","2025-12","2026-12-11").a,x).value,null);
+assert.equal(contracts("contratos",plan("daily","2026-11-05","2025-12-05","2026-12-11").a,x).value,null);
+assert.deepEqual(variance(5,8,true),{delta:-3,percent:-0.375});
+assert.deepEqual(variance(2,0,true),{delta:2,percent:null});
+assert.deepEqual(variance(2,null,true),{delta:null,percent:null});
+assert.equal(metricSupported("ventas","comercial","daily"),false);
+assert.equal(metricSupported("ventas","nominal","daily"),true);
+assert.equal(metricSupported("ventas","contratos","daily"),true);
+assert.equal(metricSupported("marketing","roi","daily"),false);
+assert.equal(metricSupported("egresos","fechaPago","monthly"),false);
+window.state.datos.marketing=[{mes:"2026-11",ventaTotalDigital:100,inversionTotalDigital:25},{mes:"2026-12",ventaTotalDigital:300,inversionTotalDigital:150}];
+assert.equal(marketing("roi",{months:["2026-11","2026-12"]}).value,400/175);
+assert.equal(marketing("ventaTotalDigital",{months:["2025-12"]}).value,null);
+assert.equal(marketing("ventaTotalDigital",pair.a).value,null);
+window.state.datos.servicios=[{origen:"Capillas",mes:"2026-11",fechaServicio:"2026-11-10",previsionUsoInmediato:"USO INMEDIATO"},{origen:"Capillas",mes:"2026-11",fechaServicio:"2026-11-11",previsionUsoInmediato:"PREVISION"},{origen:"Parque",mes:"2026-11",fechaServicio:"2026-11-10"}];
+assert.equal(service("capillas","total",{months:["2026-11"]}).value,2);
+assert.equal(service("capillas","ui",{months:["2026-11"],day:"2026-11-10"}).value,1);
+assert.equal(service("capillas","prevision",{months:["2026-11"],day:"2026-11-11"}).value,1);
+assert.equal(service("parque","total",{months:["2026-11"],day:"2026-11-10"}).value,1);
+assert.equal(service("parque","total",{months:["2025-12"],day:"2025-12-05"}).value,null);
+console.log("OK: los seis modulos, periodos incompatibles, historico contractual, base cero, ROI ponderado y fecha efectiva.");

@@ -59,8 +59,8 @@
   }
   const specs={
     ingresos:{page:"pageIngresos",permission:"ingresos",old:["yoyIngresosBlock"],metrics:[["importe","Ingresos cobrados","money"],["movimientos","Movimientos","count"]]},
-    egresos:{page:"pageEgresos",permission:"egresos",old:["yoyEgresosBlock"],metrics:[["pagado","Importe pagado (por fecha de registro)","money"],["fechaPago","Pagos por fecha de pago","money"],["movimientos","Registros de egresos","count"]]},
-    ventas:{page:"pageVentas",permission:"ventas",old:["yoyVentasBlock"],metrics:[["comercial","Total comercial (Previsión + UI comercial)","money"],["prevision","Previsión","money"],["ui","UI comercial","money"],["contratos","Contratos registrados","count"]]},
+    egresos:{page:"pageEgresos",permission:"egresos",old:["yoyEgresosBlock"],metrics:[["pagado","Importe pagado (fecha de registro)","money"],["fechaPago","Pagado asociado a fecha de pago","money"],["movimientos","Registros de egresos","count"]]},
+    ventas:{page:"pageVentas",permission:"ventas",old:["yoyVentasBlock"],metrics:[["comercial","Total comercial (Previsión + UI comercial)","money"],["prevision","Previsión","money"],["ui","UI comercial","money"],["contratos","Contratos registrados","count"],["nominal","Valor nominal de contratos","money"]]},
     marketing:{page:"pageMarketing",permission:"marketing",old:["yoyMarketingBlock"],metrics:[["ventaTotalDigital","Venta digital","money"],["inversionTotalDigital","Inversión","money"],["leadsGenerados","Leads generados","count"],["leadsEfectivos","Leads efectivos","count"],["numeroVentas","Número de ventas","count"],["roi","ROI","ratio"]]},
     capillas:{page:"pageServiciosCapillas",permission:"servicios",old:["yoyServiciosBlock"],metrics:[["total","Total de servicios","count"],["prevision","Previsión","count"],["ui","Uso Inmediato","count"]]},
     parque:{page:"pageServiciosParque",permission:"servicios",old:["yoyServiciosParqueBlock"],metrics:[["total","Servicios de Parque","count"]]}
@@ -110,7 +110,7 @@
     if(!fin(amount))return unavailable("Importes de pago incompletos.");
     const incomplete=missing>0||unknown||loaded.length!==catalog.length;
     const stale=loaded.some(x=>x.stale);
-    const reason="Pagos identificados por FECHA PAGO en "+loaded.length+" meses cargados (incluye otras hojas)."+
+    const reason="PAGADO asociado a FECHA PAGO en "+loaded.length+" meses cargados (incluye otras hojas); no es un extracto bancario."+
       (missing?" "+missing+" registros con pago no tienen fecha de pago y no se asignan a ningún día.":"")+
       (unknown?" Existen importes no disponibles.":"")+
       (loaded.length!==catalog.length?" No está cargado todo el histórico disponible.":"")+
@@ -140,39 +140,63 @@
     const value=sum(result);
     if(value===0&&missing)return unavailable("No se puede certificar un cero: hay registros sin fecha de origen.");
     const reasons=[];
-    if(p.day)reasons.push(income?"Ingreso registrado con FECHA igual al día seleccionado.":"Pagado de registros con FECHA del día; para dispersión selecciona Pagos por fecha de pago.");
+    if(p.day)reasons.push(income?"Ingreso registrado con FECHA igual al día seleccionado.":"Pagado de registros con FECHA del día; para FECHA PAGO selecciona el otro indicador.");
     if(missing)reasons.push(missing+" registros sin fecha no se incluyen en el subtotal.");
     if(stale)reasons.push("Última versión validada; puede haber cambios pendientes.");
     return {value,reason:reasons.join(" "),incomplete:missing>0,stale};
   }
-  function sales(metric,p){
+  let contractSnapshot=null,contractRequest=null,contractAttempt=0;
+  const contractEndpoint="/dashboard/__CONTRATOS_API__";
+  function contractDataValid(d){
+    return d?.ok===true&&d.fuente==="CONTRATOS_ORIGINALES_AGREGADOS"&&d.soloLectura===true&&
+      d.aportaTotalComercial===false&&d.vigenciaCertificada===false&&d.meses&&d.dias&&
+      Number.isFinite(Date.parse(d.verificadoUTC))&&
+      Object.entries(d.meses).every(([m,r])=>monthKey(m)&&validBucket(r))&&
+      Object.entries(d.dias).every(([k,r])=>localDay(k)===k&&validBucket(r)&&Object.hasOwn(d.meses,k.slice(0,7)));
+  }
+  function validBucket(r){
+    return r&&Number.isSafeInteger(r.contratos)&&r.contratos>=0&&Number.isSafeInteger(r.nominalCentavos)&&Number.isSafeInteger(r.sinImporte)&&r.sinImporte>=0&&r.sinImporte<=r.contratos;
+  }
+  function loadContractAggregates(){
+    if(!allowed("ventas")||contractRequest||Date.now()-contractAttempt<120000)return;
+    contractAttempt=Date.now();
+    contractRequest=(async()=>{
+      try{
+        const r=await fetch(contractEndpoint,{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+        if(!r.ok)throw Error("HTTP "+r.status);
+        const d=await r.json();
+        if(!contractDataValid(d)||!allowed("ventas"))throw Error("Agregados no certificados");
+        contractSnapshot=d;
+      }catch(e){
+        if(contractSnapshot)contractSnapshot={...contractSnapshot,antigua:true};
+        console.warn("Comparativa contractual: fuente no disponible",e);
+      }finally{contractRequest=null;schedule();}
+    })();
+  }
+  function contracts(metric,p,snapshot=contractSnapshot){
+    if(!snapshot)return unavailable("Consultando histórico contractual validado o fuente no disponible.");
     if(!p.months.length)return unavailable("No hay meses cerrados.");
+    if(p.months.some(m=>!Object.hasOwn(snapshot.meses,m)))return unavailable("Falta cobertura contractual validada de uno o más meses.");
+    const rows=p.day?[snapshot.dias[p.day]||{contratos:0,nominalCentavos:0,sinImporte:0}]:p.months.map(m=>snapshot.meses[m]);
+    if(rows.some(r=>!validBucket(r)))return unavailable("Control contractual inválido.");
+    if(metric==="nominal"&&rows.some(r=>r.sinImporte>0))return unavailable("Hay expedientes con importe nominal sin capturar.");
+    const total=sum(rows.map(r=>metric==="nominal"?r.nominalCentavos:r.contratos));
+    if(!Number.isSafeInteger(total))return unavailable();
+    const stamp=new Date(snapshot.verificadoUTC).toLocaleString("es-MX",{timeZone:tz});
+    return {value:metric==="nominal"?total/100:total,stale:snapshot.antigua===true,
+      reason:"Expedientes con fecha y clave no repetida. "+(metric==="nominal"?"Importe nominal, no venta comercial ni ingreso. ":"No acredita vigencia. ")+"Corte contractual: "+stamp+"."};
+  }
+  function sales(metric,p){
+    if(metric==="contratos"||metric==="nominal")return contracts(metric,p);
+    if(!p.months.length)return unavailable("No hay meses cerrados.");
+    if(p.day)return unavailable("Los importes comerciales solo están disponibles por mes.");
     const reader=window.JJPVentasQaV5;
-    if(metric!=="contratos"){
-      if(p.day)return unavailable("Previsión y UI comercial están capturadas por mes; no existe importe diario conciliado.");
-      if(typeof reader?.commercialMonth!=="function")return unavailable("El lector comercial no tiene esta referencia.");
-      const r=p.months.map(m=>reader.commercialMonth(m));
-      if(r.some(x=>!x||!Number.isSafeInteger(x.previsionCentavos)||!Number.isSafeInteger(x.uiCentavos)))return unavailable("Falta referencia comercial validada de uno o más meses.");
-      const v=r.map(x=>metric==="prevision"?x.previsionCentavos:metric==="ui"?x.uiCentavos:x.previsionCentavos+x.uiCentavos);
-      return {value:sum(v)/100};
-    }
-    const counts=[];
-    for(const m of p.months){
-      if(typeof reader?.available!=="function"||!reader.available(m))return unavailable("Sin detalle contractual validado de "+m+".");
-      if(p.day){
-        if(typeof window.obtenerContratosVentas!=="function")return unavailable();
-        const rows=window.obtenerContratosVentas(m);
-        if(!Array.isArray(rows))return unavailable();
-        const date=r=>dateField(r,["fechaContrato","fecha","Fecha"]);
-        if(rows.some(r=>!date(r)))return unavailable("Hay contratos sin fecha verificable.");
-        counts.push(rows.filter(r=>date(r)===p.day).length);
-      }else{
-        if(typeof window.contarContratos!=="function")return unavailable();
-        const n=window.contarContratos(m);if(!fin(n))return unavailable();
-        counts.push(n);
-      }
-    }
-    return {value:sum(counts),reason:"Expedientes registrados, no vigencia contractual."};
+    if(typeof reader?.commercialMonth!=="function")return unavailable("El lector comercial no tiene esta referencia.");
+    const r=p.months.map(m=>reader.commercialMonth(m));
+    if(r.some(x=>!x||!Number.isSafeInteger(x.previsionCentavos)||!Number.isSafeInteger(x.uiCentavos)))return unavailable("Falta referencia comercial validada de uno o más meses.");
+    const v=sum(r.map(x=>metric==="prevision"?x.previsionCentavos:metric==="ui"?x.uiCentavos:x.previsionCentavos+x.uiCentavos));
+    if(!Number.isSafeInteger(v))return unavailable("Importe fuera de rango.");
+    return {value:v/100,reason:"Totales comerciales del Excel, UI comercial independiente de UI operativa."};
   }
   function marketing(metric,p){
     if(p.day)return unavailable("Marketing dispone de cifras mensuales, no de ventas ni leads por día.");
@@ -180,38 +204,42 @@
     const rows=asArray(data().marketing),selected=p.months.map(m=>rows.filter(r=>r.mes===m));
     if(selected.some(r=>r.length!==1))return unavailable("Falta un registro mensual único para el periodo.");
     const r=selected.map(x=>x[0]);
+    const stale=p.months.some(m=>window.marketingExcelQA?.archivos?.[m.slice(0,4)]?.antigua===true);
     if(metric==="roi"){
       const v=total(r,"ventaTotalDigital"),i=total(r,"inversionTotalDigital");
-      return fin(v)&&fin(i)&&i>0?{value:v/i}:unavailable("Inversión o venta no disponible.");
+      return fin(v)&&fin(i)&&i>0?{value:v/i,stale}:unavailable("Inversión o venta no disponible.");
     }
     const v=total(r,metric);
-    return fin(v)?{value:v}:unavailable("El indicador no está disponible en todos los meses.");
+    return fin(v)?{value:v,stale}:unavailable("El indicador no está disponible en todos los meses.");
   }
   const origin=r=>typeof window.obtenerOrigenServicio==="function"?window.obtenerOrigenServicio(r):String(r.origen||r.tipoOrigen||"");
   const normal=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
   function service(k,metric,p){
     if(!p.months.length)return unavailable("No hay meses cerrados.");
-    const cap=k==="capillas",all=asArray(data().servicios).filter(r=>normal(origin(r))===(cap?"CAPILLAS":"PARQUE"));
-    const date=r=>dateField(r,["fechaServicio","Fecha_Servicio","FechaServicio","fechaCreacionOrigen","fechaCreacionOriginal"]);
-    const result=[];
+    const cap=k==="capillas",all=asArray(data().servicios).filter(r=>normal(origin(r)).includes(cap?"CAPILLA":"PARQUE"));
+    const date=r=>dateField(r,["fechaServicio","Fecha_Servicio","FechaServicio"]);
+    const result=[];let missing=0;
     for(const m of p.months){
       const direct=cap&&m>="2026-12"&&!!window.JJPCapillasDirecto;
       if(direct&&data().serviciosCapillasDirectosVerificados!==true)return unavailable("Capillas sin validación del origen directo.");
-      const rows=all.filter(r=>!direct||r.fuente==="Eventos Capillas").filter(r=>{
+      const rows=all.filter(r=>{
+        if(typeof window.coincidePeriodoServicio==="function")return window.coincidePeriodoServicio(r,m);
         const d=date(r);return d?d.slice(0,7)===m:r.mes===m;
       });
-      // An empty historical list does not certify zero activity.
+      // Preserve the same monthly grouping as the existing Dashboard KPIs.
       if(!rows.length&&!(direct&&m===today().slice(0,7)))return unavailable("Sin cobertura de servicios en "+m+".");
-      if(p.day&&rows.some(r=>!date(r)))return unavailable("Hay servicios sin fecha confirmada.");
-      const selected=p.day?rows.filter(r=>date(r)===p.day):rows;
-      const modality=r=>normal(r.previsionUsoInmediato||r.prevision_uso_inmediato||r.Prevision_Uso_Inmediato);
-      const match=r=>metric==="total"||(
-        metric==="prevision"?(typeof window.esServicioCapillasPrevision==="function"?window.esServicioCapillasPrevision(r):modality(r).includes("PREVISION")):
-        (typeof window.esServicioCapillasUsoInmediato==="function"?window.esServicioCapillasUsoInmediato(r):modality(r)==="UI"||modality(r).includes("USO INMEDIATO"))
-      );
-      result.push(selected.filter(match).length);
+      const modality=r=>typeof window.obtenerTipoContratoServicioCapillas==="function"?window.obtenerTipoContratoServicioCapillas(r):normal(r.previsionUsoInmediato||r.prevision_uso_inmediato||r.Prevision_Uso_Inmediato);
+      const matches=r=>metric==="total"||(metric==="prevision"?normal(modality(r)).includes("PREVISION"):normal(modality(r)).includes("USO INMEDIATO"));
+      const eligible=rows.filter(matches);
+      if(p.day){
+        missing+=eligible.filter(r=>!date(r)).length;
+        result.push(eligible.filter(r=>date(r)===p.day).length);
+      }else result.push(eligible.length);
     }
-    return {value:sum(result),reason:cap?"Servicios registrados y programados según el corte operativo.":undefined};
+    const value=sum(result);
+    if(value===0&&missing)return unavailable("Existen servicios sin fecha efectiva; no se certifica un cero diario.");
+    return {value,incomplete:missing>0,reason:(cap?"Servicios registrados y programados según corte operativo.":"Servicios registrados de Parque.")+
+      (p.day?" Fecha efectiva del servicio.":" Misma agrupación mensual del Dashboard.")+(missing?" "+missing+" servicios sin fecha efectiva no se incluyen.":"")};
   }
   function evaluate(k,metric,p){
     try{
@@ -222,7 +250,7 @@
       return service(k,metric,p);
     }catch(e){return unavailable("No se pudo calcular con los datos cargados.");}
   }
-  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance,restaurarTipografiaIngresos};return;}
+  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance,contracts,contractDataValid,marketing,service,metricSupported,variance,restaurarTipografiaIngresos};return;}
   if(window.__JJPComparativasFlexibles)return;
   window.__JJPComparativasFlexibles=true;
   const format=(v,t)=>!fin(v)?"—":t==="money"?new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"}).format(v):t==="ratio"?v.toFixed(2)+"x":new Intl.NumberFormat("es-MX",{maximumFractionDigits:0}).format(v);
@@ -251,6 +279,23 @@
     const d=key===now.slice(0,7)?Number(now.slice(8)):new Date(Date.UTC(y,mo,0)).getUTCDate();
     return [cal(y,mo,d),cal(y-1,mo,Math.min(d,new Date(Date.UTC(y-1,mo,0)).getUTCDate()))];
   }
+  function metricSupported(k,metric,mode){
+    if(k==="ventas"&&mode==="daily")return ["contratos","nominal"].includes(metric);
+    if(k==="egresos"&&metric==="fechaPago")return mode==="daily";
+    if(k==="marketing"&&mode==="daily")return false;
+    return true;
+  }
+  function configureMetrics(p){
+    const previous=p.metric.value,mode=p.mode.value;
+    if(p.k==="marketing"){
+      for(const opt of p.mode.options)if(opt.value==="daily"){opt.disabled=true;opt.textContent="Diaria (sin detalle)";}
+      if(mode==="daily"){p.mode.value="monthly";return configureInputs(p);}
+    }
+    const items=specs[p.k].metrics.filter(([v])=>metricSupported(p.k,v,mode));
+    p.metric.replaceChildren(...items.map(([v,label])=>{const o=el("option","",label);o.value=v;return o;}));
+    if(items.some(([v])=>v===previous))p.metric.value=previous;
+    else if(items.length)p.metric.value=items[0][0];
+  }
   function configureInputs(p){
     const mode=p.mode.value,now=today();
     let values=p.selections[mode]||defaultValues(mode);
@@ -265,11 +310,7 @@
     p.b.parentElement.querySelector("span").textContent=mode==="daily"?"Fecha B":mode==="monthly"?"Mes B":"Año B";
     p.a.setAttribute("aria-label",mode==="daily"?"Primera fecha a comparar":"Primer periodo a comparar");
     p.b.setAttribute("aria-label",mode==="daily"?"Segunda fecha a comparar":"Segundo periodo a comparar");
-    if(p.k==="egresos"){
-      const option=Array.from(p.metric.options).find(o=>o.value==="fechaPago");
-      if(option){option.disabled=mode!=="daily";option.hidden=mode!=="daily";}
-      if(mode!=="daily"&&p.metric.value==="fechaPago")p.metric.value="pagado";
-    }
+    configureMetrics(p);
   }
   function makeCard(label){
     const root=el("article","jjp-cmp-card"),title=el("span","jjp-cmp-label",label),value=el("strong","jjp-cmp-value","—"),detail=el("small","jjp-cmp-small","");
@@ -297,14 +338,19 @@
     configureInputs(p);
     mode.addEventListener("change",()=>{
       p.custom=true;
-      // Contratos son el único indicador comercial con detalle diario certificado.
-      if(k==="ventas"&&mode.value==="daily")metric.value="contratos";
-      if(k==="egresos"&&mode.value==="daily"&&metric.value==="pagado")metric.value="fechaPago";
-      configureInputs(p);paint(p);
+      const preferPayment=k==="egresos"&&mode.value==="daily"&&metric.value==="pagado";
+      configureInputs(p);
+      if(preferPayment)metric.value="fechaPago";
+      paint(p);
     });
     for(const n of [a,b,metric])n.addEventListener("change",()=>{p.custom=true;p.selections[mode.value]=[a.value,b.value];paint(p);});
     panels.set(k,p);
     return p;
+  }
+  function variance(a,b,comparable){
+    if(!comparable||!fin(a)||!fin(b))return {delta:null,percent:null};
+    const delta=a-b;
+    return {delta,percent:b===0?null:delta/Math.abs(b)};
   }
   function paint(p){
     if(!allowed(p.k)){p.section.hidden=true;return;}
@@ -313,18 +359,21 @@
     const range=plan(p.mode.value,p.a.value,p.b.value);
     const {left,right,difference}=p;
     if(!range){for(const x of [left,right,difference]){set(x.value,"—");set(x.detail,"");}set(p.note,"Selecciona dos periodos válidos.");return;}
+    if(p.k==="ventas"&&["contratos","nominal"].includes(p.metric.value))loadContractAggregates();
     const a=evaluate(p.k,p.metric.value,range.a),b=evaluate(p.k,p.metric.value,range.b);
     for(const [card,item,r] of [[left,a,range.a],[right,b,range.b]]){
       set(card.title,r.label);set(card.value,format(item.value,kind));set(card.detail,fin(item.value)?(item.incomplete?"Subtotal identificado":item.stale?"Última versión validada":""):item.reason||"Información no disponible");
     }
     const compare=range.comparable&&fin(a.value)&&fin(b.value);
-    set(difference.title,range.partial||a.incomplete||b.incomplete||a.stale||b.stale?"Variación provisional A vs B":"Variación A vs B");
-    const delta=compare?a.value-b.value:null;
-    const v=compare&&b.value!==0?delta/Math.abs(b.value):null;
-    set(difference.value,fin(v)?pct(v):"—");
-    set(difference.detail,compare?(b.value===0?"Base de comparación cero · diferencia "+format(delta,kind):"Diferencia: "+(delta>0?"+":"")+format(delta,kind)):"Sin periodos equivalentes o datos suficientes.");
-    difference.value.classList.toggle("jjp-cmp-up",fin(v)&&v>0);
-    difference.value.classList.toggle("jjp-cmp-down",fin(v)&&v<0);
+    const {delta,percent:v}=variance(a.value,b.value,range.comparable);
+    const provisional=range.partial||a.incomplete||b.incomplete||a.stale||b.stale;
+    const zeroBase=compare&&b.value===0;
+    set(difference.title,(zeroBase?"Diferencia": "Variación")+(provisional?" provisional":"")+" A vs B");
+    set(difference.value,fin(v)?pct(v):zeroBase?(delta>0?"+":"")+format(delta,kind):"—");
+    set(difference.detail,compare?(zeroBase?"Porcentaje no calculable: periodo B = 0.":"Diferencia: "+(delta>0?"+":"")+format(delta,kind)):"Sin periodos equivalentes o datos suficientes.");
+    const direction=fin(v)?v:delta;
+    difference.value.classList.toggle("jjp-cmp-up",fin(direction)&&direction>0);
+    difference.value.classList.toggle("jjp-cmp-down",fin(direction)&&direction<0);
     let extras=[...new Set([a.reason,b.reason].filter(Boolean))].filter(s=>fin(a.value)&&s===a.reason||fin(b.value)&&s===b.reason);
     if(p.k==="marketing"&&window.marketingExcelQA?.archivos&&Object.values(window.marketingExcelQA.archivos).some(x=>x.antigua))extras.push("Último corte validado disponible.");
     set(p.note,[range.note,...extras].join(" "));

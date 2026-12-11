@@ -38,6 +38,11 @@ PY
  asset="$(cat release/activo.txt)"
  node --check "release/$asset"
  node ops/comparativas-produccion/test-comparativas.cjs
+ api="$(cat release/api.txt)"
+ [[ "$api" == "comparativa-contratos-$tag.php" ]]
+ php -l "release/$api"
+ php "release/$api" --test
+ if grep -Fxq "$api" antes/lista.txt || grep -Fxq "./$api" antes/lista.txt;then echo "API preexistente; cancelar.";exit 1;fi
  php -l release/index.php
  if grep -Fxq "$asset" antes/lista.txt || grep -Fxq "./$asset" antes/lista.txt;then echo "Activo preexistente; cancelar.";exit 1;fi
  exit 0
@@ -47,6 +52,12 @@ active="$(cat antes/activo.txt)"
 asset="$(cat release/activo.txt)"
 [[ "$active" =~ ^dashboard-marketing-comparativas-[0-9]+-[0-9]+\.js$ ]]
 [[ "$asset" == "dashboard-marketing-comparativas-$tag.js" ]]
+api="$(cat release/api.txt)"
+[[ "$api" == "comparativa-contratos-$tag.php" ]]
+ftp "publicar agregados contractuales autenticados" "put release/$api -o .$api.upload.php; mv .$api.upload.php $api; get $api -o verificado/$api"
+cmp "release/$api" "verificado/$api"
+code="$(curl -sS --retry 2 --connect-timeout 10 --max-time 25 -o /dev/null -w '%{http_code}' "$origin/$api")"
+case "$code" in 302|303|401|403) ;; *) echo "API sin sesion no certificada HTTP $code";exit 1;;esac
 ftp "publicar activo versionado" "put release/$asset -o .$asset.upload; mv .$asset.upload $asset; get $asset -o verificado/$asset"
 cmp "release/$asset" "verificado/$asset"
 ftp "comprobar entrada y lector previos" "get index.php -o verificado/index.before.php; get $active -o verificado/$active"
