@@ -4,6 +4,10 @@ on:
     branches: [qa/motor-excel-unificado-20261211]
     paths:
       - 'qa/excel-unificado/interfaz-finanzas-qa.guard.php.txt'
+      - 'qa/excel-unificado/datos-finanzas-qa.template.php'
+      - 'qa/excel-unificado/marketing-qa-lectura.js'
+      - 'qa/excel-unificado/marketing-qa-render.js'
+      - 'qa/excel-unificado/test-marketing-qa.js'
       - 'qa/excel-unificado/preparar-dashboard-finanzas-referencia.py'
       - 'qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh'
       - '.github/workflows/publicar-dashboard-finanzas-referencia-qa.yml'
@@ -45,6 +49,7 @@ jobs:
           mkdir -p js-pruebas
           php "paquete/dashboard-finanzas-unificado-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.php" --test cpanel-preview-20261105/dashboard-egresos-preview js-pruebas
           for f in js-pruebas/*.js; do node --check "$f"; done
+          node qa/excel-unificado/test-marketing-qa.js
           php "paquete/datos-finanzas-unificado-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.php" --test qa/excel-unificado/motor-excel.php
           php qa/excel-unificado/test-motor.php
           bash -n qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh

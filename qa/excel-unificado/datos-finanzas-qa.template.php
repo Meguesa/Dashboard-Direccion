@@ -10,7 +10,7 @@ function uqMonthKey(string $m):bool{return (bool)preg_match('/^20\d{2}-(0[1-9]|1
 function uqYearKey(string $y):bool{return (bool)preg_match('/^20\d{2}$/D',$y);}
 function uqOnly(array $a,array $keys):array{return array_intersect_key($a,array_flip($keys));}
 function uqRead(string $name):array{
-    if(!preg_match('/^(unificado_estado|xu_ingresos-20\d{2}-(0[1-9]|1[0-2])|xu_egresos-20\d{2})\.json$/D',$name))throw new RuntimeException('ARCHIVO_NO_AUTORIZADO');
+    if(!preg_match('/^(unificado_estado|xu_ingresos-20\d{2}-(0[1-9]|1[0-2])|xu_egresos-20\d{2}|xu_marketing-20\d{2})\.json$/D',$name))throw new RuntimeException('ARCHIVO_NO_AUTORIZADO');
     $p=UQ_DIR.'/'.$name;
     if(is_link($p)||!is_file($p)||filesize($p)>64000000)return [];
     $a=json_decode((string)file_get_contents($p),true);
@@ -123,6 +123,56 @@ function uqMetaPayload(array $c,string $m):array{
         return $out+['validado'=>true,'estado'=>'validado','fuente'=>'EXCEL_ORIGINAL_CARATULA','biMetasCobranza'=>false,'excelSha256'=>$c['sha256'],'excelEtag'=>$c['etag'],'verificadoUTC'=>$c['verificadoUTC'],'mismoSnapshotIngresos'=>true];
     }catch(Throwable $e){return $no;}
 }
+// Read the existing unified cache; no BI list, workbook download or writer.
+function uqMarketingPayload(array $c,string $year):array {
+    $d=$c['data']??[];
+    $base=['leadsGenerados','leadsEfectivos','numeroVentas','conversionLeads','ventaTotalDigital','inversionTotalDigital','costoPorLead','costoPorVenta','roi'];
+    $common=['id','claveRegistro','anio','mes','nombreMes','fuente'];
+    $out=[];$months=[];
+    $spec=[
+        'marketing'=>[$common,array_merge($base,['metaMinima','metaMaxima']),['estado'],null,[]],
+        'marketingMedios'=>[$common,$base,['atribucion'],'medio',['GOOGLE','FACEBOOK/INSTAGRAM','TIKTOK','YOUTUBE/VIDEO']],
+        'marketingRedes'=>[$common,['alcanceTotal','interacciones','seguidoresGanados','visualizaciones','tasaEngagement'],[],'red',['FACEBOOK/INSTAGRAM','TIKTOK']]
+    ];
+    foreach($spec as $type=>[$strings,$numeric,$extra,$group,$allowed]){
+        $rows=$d[$type]??null;
+        if(!is_array($rows)||count($rows)>48||($type==='marketing'&&!count($rows)))throw new RuntimeException('MARKETING_ESTRUCTURA_INVALIDA');
+        $keys=[];$out[$type]=[];
+        foreach($rows as $row){
+            if(!is_array($row)||!is_string($row['mes']??null)||!uqMonthKey($row['mes'])||substr($row['mes'],0,4)!==$year||(string)($row['anio']??'')!==$year)throw new RuntimeException('MARKETING_PERIODO_INVALIDO');
+            $key=$row['mes'];$g='';
+            if($group!==null){
+                $g=$row[$group]??null;
+                if(!in_array($g,$allowed,true)||!isset($months[$key]))throw new RuntimeException('MARKETING_GRUPO_INVALIDO');
+            }else $months[$key]=true;
+            $unique=$key.'|'.$g;
+            if(isset($keys[$unique]))throw new RuntimeException('MARKETING_DUPLICADO');
+            $keys[$unique]=true;
+            foreach($numeric as $field){
+                if(!array_key_exists($field,$row)||($row[$field]!==null&&(!is_int($row[$field])&&!is_float($row[$field])||!is_finite((float)$row[$field]))))throw new RuntimeException('MARKETING_METRICA_INVALIDA');
+            }
+            if(!is_string($row['id']??null)||!is_string($row['fuente']??null))throw new RuntimeException('MARKETING_IDENTIDAD_INVALIDA');
+            $out[$type][]=uqOnly($row,array_merge($strings,$numeric,$extra,$group===null?[]:[$group]));
+        }
+    }
+    $out['incidencias']=[];
+    foreach($d['incidencias']??[] as $i){
+        if(is_array($i)&&isset($months[$i['mes']??''])&&is_string($i['codigo']??null)&&preg_match('/^[A-Z_]+$/D',$i['codigo']))$out['incidencias'][]=uqOnly($i,['mes','codigo','campo']);
+    }
+    return $out;
+}
+function uqMarketing(array $s):array {
+    $out=['ok'=>true,'fuente'=>'EXCEL_UNIFICADO_MARKETING','biMarketing'=>false,'marketing'=>[],'marketingMedios'=>[],'marketingRedes'=>[],'incidencias'=>[],'archivos'=>[]];
+    foreach(uqSources($s,'marketing') as $key=>$year){
+        $c=uqCache($s,'marketing',$key);
+        if($c===null)continue;
+        $data=uqMarketingPayload($c,$year);
+        foreach(['marketing','marketingMedios','marketingRedes','incidencias'] as $k)$out[$k]=array_merge($out[$k],$data[$k]);
+        $out['archivos'][$year]=uqStatus($s,$key,$c);
+    }
+    if(!$out['archivos'])throw new RuntimeException('MARKETING_CACHE_NO_DISPONIBLE');
+    return $out;
+}
 function uqManifest(array $s,string $area):array{
     $months=[];$archives=[];$last=null;
     foreach(uqSources($s,$area) as $key=>$period){
@@ -161,7 +211,13 @@ if(PHP_SAPI==='cli'){
     $e=$base+['data'=>['meses'=>['2022-12'=>['mes'=>'2022-12','auditoria'=>['validado'=>true,'control'=>'AUTOFILTRO_COMPLETO_SUM_CONCILIADO','registros'=>1,'totalesMicros'=>['importe'=>1000000,'pagado'=>1000000,'porPagar'=>0]],'movimientos'=>[['mesHoja'=>'2022-12']],'hashContenido'=>'synthetic']]]];
     if(uqExpensePayload($e,'2022-12')===null||uqExpensePayload($e,'2022-11')!==null)throw new RuntimeException('Prueba egreso historico');
     if(uqMonthKey('../config')||uqYearKey('2026.php'))throw new RuntimeException('Prueba acceso');
-    echo "OK: compatibilidad financiera, metas del mismo snapshot y periodos ausentes.\n";exit;
+    $mrow=['id'=>'Marketing|2026-12','claveRegistro'=>'Marketing|2026-12','anio'=>2026,'mes'=>'2026-12','nombreMes'=>'Diciembre','fuente'=>'Seguimiento Semanal','estado'=>'PARCIAL','metaMinima'=>2250000,'metaMaxima'=>3150000,'leadsGenerados'=>96,'leadsEfectivos'=>null,'numeroVentas'=>3,'conversionLeads'=>null,'ventaTotalDigital'=>128675,'inversionTotalDigital'=>32340.18,'costoPorLead'=>336.876875,'costoPorVenta'=>10780.06,'roi'=>3.9788];
+    $fixture=['data'=>['marketing'=>[$mrow],'marketingMedios'=>[array_replace($mrow,['id'=>'medio','medio'=>'GOOGLE','ventaTotalDigital'=>null,'numeroVentas'=>null,'roi'=>null])],'marketingRedes'=>[['id'=>'red','anio'=>2026,'mes'=>'2026-12','nombreMes'=>'Diciembre','fuente'=>'Redes Sociales','red'=>'TIKTOK','alcanceTotal'=>null,'interacciones'=>null,'seguidoresGanados'=>null,'visualizaciones'=>0,'tasaEngagement'=>null]],'incidencias'=>[['mes'=>'2026-12','codigo'=>'DESGLOSE_VENTA_NO_CONCILIADO']]]];
+    $m=uqMarketingPayload($fixture,'2026');
+    if($m['marketing'][0]['ventaTotalDigital']!==128675||$m['marketingMedios'][0]['ventaTotalDigital']!==null||$m['marketingRedes'][0]['visualizaciones']!==0)throw new RuntimeException('MARKETING_PRUEBA_NULOS');
+    $fixture['data']['marketing'][]=$mrow;
+    try{uqMarketingPayload($fixture,'2026');throw new RuntimeException('MARKETING_DUPLICADO_NO_DETECTADO');}catch(RuntimeException $e){if($e->getMessage()!=='MARKETING_DUPLICADO')throw $e;}
+    echo "OK: compatibilidad financiera, metas, Marketing sin conversion de null a cero y rechazo de duplicados.\n";exit;
 }
 require_once dirname(__DIR__).'/includes/bootstrap.php';
 require_once dirname(__DIR__).'/includes/portal-access.php';
@@ -176,9 +232,12 @@ try{
     if(realpath(UQ_DIR)!==UQ_DIR||is_link($motor)||!is_file($motor)||!hash_equals(UQ_MOTOR_HASH,(string)hash_file('sha256',$motor)))throw new RuntimeException('MOTOR_QA_NO_CERTIFICADO');
     require_once $motor;
     $area=$_GET['area']??'';$mode=$_GET['modo']??'manifest';
-    if(!in_array($area,['ingresos','egresos'],true)||!is_string($mode))throw new RuntimeException('AREA_INVALIDA');
+    if(!in_array($area,['ingresos','egresos','marketing'],true)||!is_string($mode))throw new RuntimeException('AREA_INVALIDA');
     $s=uqRead('unificado_estado.json');
-    if($mode==='manifest')$out=uqManifest($s,$area);
+    if($area==='marketing'){
+        if($mode!=='datos')throw new RuntimeException('MARKETING_MODO_INVALIDO');
+        $out=uqMarketing($s);
+    }elseif($mode==='manifest')$out=uqManifest($s,$area);
     elseif($mode==='detalle'){
         $m=$_GET['mes']??'';if(!is_string($m)||!uqMonthKey($m))throw new RuntimeException('MES_INVALIDO');
         $key=$area.'-'.($area==='ingresos'?$m:substr($m,0,4));$c=uqCache($s,$area,$key);

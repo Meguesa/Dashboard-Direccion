@@ -6,6 +6,8 @@ const QV_TAG='__QV_TAG__';
 const QV_ENDPOINT='datos-finanzas-unificado-qa-__QV_TAG__.php';
 const QV_REFERENCE_INDEX='__QV_REFERENCE_INDEX__';
 const QV_REFERENCE_APP='__QV_REFERENCE_APP__';
+const QV_MARKETING_READ='__QV_MARKETING_READ__';
+const QV_MARKETING_RENDER='__QV_MARKETING_RENDER__';
 function qvOnce(string $s,string $before,string $after,string $label):string{
     if(substr_count($s,$before)!==1)throw new RuntimeException('CONTEXTO_'.$label.'_NO_CERTIFICADO');
     return str_replace($before,$after,$s);
@@ -37,6 +39,15 @@ function qvTransform(string $name,string $s):string{
     }
     foreach(['dashboardExcelAnnualHistory:','dashboardDireccionUltimosDatos','dashboardGraphRedirectAttempted'] as $key)
         $s=str_replace($key,'unificadoQA-'.QV_TAG.':'.$key,$s);
+    if(str_contains($s,'function obtenerMarketingSharePoint(')){
+        if(!str_contains($s,'function obtenerMarketingMediosSharePoint(')||!str_contains($s,'function obtenerMarketingRedesSharePoint('))throw new RuntimeException('LECTORES_MARKETING_INCOMPLETOS');
+        $s.="\n".str_replace('__MARKETING_API__',QV_ENDPOINT,base64_decode(QV_MARKETING_READ,true))."\n";
+    }
+    if($isApp){
+        foreach(['sumarMarketingCampo','calcularMarketingCostoPorLead','calcularMarketingCostoPorVenta','calcularMarketingRoi','obtenerResumenMarketingMes','agruparMarketingMedios','agruparMarketingRedes','renderDetalleMarketing','renderTablaMarketingVentaMeta','renderGraficaMarketingVentaMeta','renderResumenMarketingRedes'] as $f)
+            if(!str_contains($s,'function '.$f.'('))throw new RuntimeException('RENDER_MARKETING_INCOMPATIBLE');
+        $s.="\n".base64_decode(QV_MARKETING_RENDER,true)."\n";
+    }
     return $s;
 }
 function qvAsset(string $name):string{
@@ -52,6 +63,8 @@ if(PHP_SAPI==='cli'){
     $fixtures=['ingresos-historico.js'=>'ingresos-historico.js','egresos-excel.js'=>'egresos-excel.js',
        'app.js'=>'app-modalidad-ventas-capillas-20261210-v1.js','dashboard-role-access.js'=>'dashboard-role-access.js',
        'dashboard-annual-history.js'=>'dashboard-annual-history.js','auth.js'=>'auth.js'];
+    foreach(QV_ASSETS as $asset)if(preg_match('/^graph(?:[-_.].*)?\.js$/D',$asset)){$fixtures['graph.js']=$asset;break;}
+    if(!isset($fixtures['graph.js']))throw new RuntimeException('GRAPH_FIXTURE_NO_LISTADO');
     foreach($fixtures as $source=>$name){
         if(!in_array($name,QV_ASSETS,true))throw new RuntimeException('ACTIVO_FIXTURE_NO_LISTADO');
         $out=qvTransform($name,(string)file_get_contents(rtrim($argv[2],'/').'/'.$source));

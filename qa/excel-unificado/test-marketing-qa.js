@@ -1,0 +1,23 @@
+const assert=require("node:assert/strict"),vm=require("node:vm"),fs=require("node:fs"),path=require("node:path");
+const read=n=>fs.readFileSync(path.join(__dirname,n),"utf8");
+(async()=>{
+const row={mes:"2026-12",leadsGenerados:96,leadsEfectivos:null,numeroVentas:3,ventaTotalDigital:128675,inversionTotalDigital:32340.18,metaMinima:2250000,metaMaxima:3150000};
+let requests=0;
+const ctx={console,state:{datos:{marketing:[row],marketingMedios:[{...row,medio:"GOOGLE",ventaTotalDigital:null}],marketingRedes:[{mes:row.mes,red:"TIKTOK",visualizaciones:0}]}},fetch:async()=>{requests++;return {ok:true,json:async()=>({ok:true,fuente:"EXCEL_UNIFICADO_MARKETING",biMarketing:false,marketing:[row],marketingMedios:[],marketingRedes:[],incidencias:[],archivos:{2026:{}}})}}};
+ctx.window=ctx;
+for(const n of ["obtenerMarketingSharePoint","obtenerMarketingMediosSharePoint","obtenerMarketingRedesSharePoint","sumarMarketingCampo","calcularMarketingCostoPorLead","calcularMarketingCostoPorVenta","calcularMarketingRoi","obtenerResumenMarketingMes","agruparMarketingMedios","agruparMarketingRedes","renderDetalleMarketing","renderTablaMarketingVentaMeta","renderGraficaMarketingVentaMeta","renderResumenMarketingRedes","formatoMoneda","formatoNumero","formatoPorcentaje","formatoNumeroMarketing","formatoMultiploMarketing"])ctx[n]=()=>{};
+vm.createContext(ctx);
+vm.runInContext(read("marketing-qa-lectura.js"),ctx);
+assert.equal((await ctx.obtenerMarketingSharePoint())[0].ventaTotalDigital,128675);
+await ctx.obtenerMarketingMediosSharePoint();await ctx.obtenerMarketingRedesSharePoint();assert.equal(requests,1);
+await ctx.obtenerMarketingSharePoint();assert.equal(requests,2);
+vm.runInContext(read("marketing-qa-render.js"),ctx);
+assert.equal(ctx.sumarMarketingCampo([row.mes],"ventaTotalDigital"),128675);
+assert.equal(ctx.sumarMarketingCampo(["2026-11",row.mes],"ventaTotalDigital"),null);
+assert.equal(ctx.obtenerResumenMarketingMes(row.mes).leadsEfectivos,null);
+assert.equal(ctx.agruparMarketingMedios(row.mes)[0].ventaTotalDigital,null);
+assert.equal(ctx.agruparMarketingRedes(row.mes)[0].visualizaciones,0);
+assert.equal(ctx.agruparMarketingRedes(row.mes)[0].alcanceTotal,null);
+assert.ok(Math.abs(ctx.calcularMarketingRoi(row.mes)-128675/32340.18)<1e-10);
+console.log("OK: Marketing single cache request, monthly/range totals, zeros, nulls and ROI.");
+})().catch(e=>{console.error(e);process.exit(1);});
