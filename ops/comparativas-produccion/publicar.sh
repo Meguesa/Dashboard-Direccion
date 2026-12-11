@@ -22,14 +22,14 @@ from pathlib import Path
 import re
 p=Path("antes/index.php")
 s=p.read_bytes().decode("utf-8")
-matches=re.findall(r'/dashboard/(marketing-excel-unificado-\d+-\d+\.js)',s)
+matches=re.findall(r'/dashboard/(dashboard-marketing-comparativas-\d+-\d+\.js)',s)
 if len(matches)!=1 or "JJP_MARKETING_EXCEL_LIVE" not in s:
     raise RuntimeError("Marketing vigente no identificado; no se modifica produccion")
 Path("antes/activo.txt").write_text(matches[0]+"\n")
 print("Marketing vigente:",matches[0])
 PY
  active="$(cat antes/activo.txt)"
- [[ "$active" =~ ^marketing-excel-unificado-[0-9]+-[0-9]+\.js$ ]]
+ [[ "$active" =~ ^dashboard-marketing-comparativas-[0-9]+-[0-9]+\.js$ ]]
  ftp "respaldar lector Marketing vigente" "get $active -o antes/$active"
  test -s "antes/$active"
  sha256sum antes/index.php "antes/$active" > antes.sha256
@@ -45,7 +45,7 @@ fi
 [[ "$1" == deploy ]]
 active="$(cat antes/activo.txt)"
 asset="$(cat release/activo.txt)"
-[[ "$active" =~ ^marketing-excel-unificado-[0-9]+-[0-9]+\.js$ ]]
+[[ "$active" =~ ^dashboard-marketing-comparativas-[0-9]+-[0-9]+\.js$ ]]
 [[ "$asset" == "dashboard-marketing-comparativas-$tag.js" ]]
 ftp "publicar activo versionado" "put release/$asset -o .$asset.upload; mv .$asset.upload $asset; get $asset -o verificado/$asset"
 cmp "release/$asset" "verificado/$asset"
