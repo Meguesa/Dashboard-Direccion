@@ -1,0 +1,1 @@
+Corregir Marketing en la dirección productiva autorizada. Conectar un lector estático versionado a la entrada vigente; usar exclusivamente el API autenticado existente; preservar roles y todo el resto. Respaldo exacto anterior, sin páginas QA ni cron nuevo.
