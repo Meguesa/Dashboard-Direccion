@@ -1,0 +1,58 @@
+name: Publicar Dashboard QA desde referencia verificada
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - 'qa/excel-unificado/interfaz-finanzas-qa.guard.php.txt'
+      - 'qa/excel-unificado/preparar-dashboard-finanzas-referencia.py'
+      - 'qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh'
+      - '.github/workflows/publicar-dashboard-finanzas-referencia-qa.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring,zip,dom,xml,xmlreader,curl
+          coverage: none
+      - name: Recuperar respaldo de publicación exitosa
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: Meguesa/Dashboard-Direccion
+          run-id: 48613216121
+          name: respaldo-modalidad-ventas-capillas-48613216121
+          path: respaldo
+      - name: Reconstruir referencia y comprobar SHA-256
+        run: |
+          set -euo pipefail
+          echo 'e2165a8cdd9dd562cae73c7143efd7d50870836480dcb92b37c9d8935cfe68cb  respaldo/antes/index.php' | sha256sum -c -
+          python3 tools/patch_live_dashboard_modalidades.py respaldo/antes referencia
+          (cd referencia && sha256sum -c ../respaldo/release/manifest.sha256)
+          python3 qa/excel-unificado/preparar-dashboard-finanzas-referencia.py referencia paquete "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for f in paquete/*.php; do php -l "$f"; done
+          mkdir -p js-pruebas
+          php "paquete/dashboard-finanzas-unificado-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.php" --test cpanel-preview-20261105/dashboard-egresos-preview js-pruebas
+          for f in js-pruebas/*.js; do node --check "$f"; done
+          php "paquete/datos-finanzas-unificado-qa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.php" --test qa/excel-unificado/motor-excel.php
+          php qa/excel-unificado/test-motor.php
+          bash -n qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar únicamente dos rutas QA autenticadas
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash qa/excel-unificado/publicar-dashboard-finanzas-referencia.sh
