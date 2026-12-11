@@ -672,21 +672,62 @@ function egTable(ZipArchive $zip,string $sheet):array {
         $tables[]=['nombre'=>$t->getAttribute('name'),'rango'=>$ref,'encabezado'=>(int)$m[1],'fin'=>(int)$m[3]-(int)$t->getAttribute('totalsRowCount')];}
     if(count($tables)!==1)throw new RuntimeException('Se requiere una tabla principal por hoja mensual: '.$sheet);return $tables[0];
 }
+/* Legacy workbook formats inspected in the originals 2022 and 2023.
+ * Exclude carryover sheets, ancillary worksheets and totals.
+ */
+function egLegacyMonth(string $sheet,string $year):?int {
+    $s=strtoupper(trim($sheet));
+    if($year==='2022'){
+        if($s==='ENERO 22')return 1;
+        if($s==='DICIEMBRE22')return 12;
+        if($s==='ENERO'||$s==='DICIEMBRE')return null;
+    }elseif($year!=='2023')return null;
+    $i=array_search($s,['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'],true);
+    return $i===false?null:$i+1;
+}
+function egLegacyFilterRange(string $ref):array {
+    if(!preg_match('/^A4:([A-Z]{1,3})(\d+)$/D',$ref,$m)||(int)$m[2]<6||(int)$m[2]>100000)
+        throw new RuntimeException('RANGO_HISTORICO_INVALIDO');
+    return ['nombre'=>'AUTOFILTRO_HISTORICO','rango'=>$ref,'encabezado'=>4,'fin'=>(int)$m[2]-1,'controlFila'=>(int)$m[2]];
+}
+function egLegacyTable(ZipArchive $zip,string $sheet):array {
+    $x=readXml($zip,getWorksheetPath($zip,$sheet));
+    if($x->getElementsByTagName('tablePart')->length>0){
+        $r=egTable($zip,$sheet);
+        if($r['encabezado']!==4)throw new RuntimeException('ENCABEZADO_HISTORICO_INVALIDO');
+        return $r;
+    }
+    $filters=$x->getElementsByTagName('autoFilter');
+    if($filters->length!==1)throw new RuntimeException('AUTOFILTRO_HISTORICO_AUSENTE');
+    return egLegacyFilterRange($filters->item(0)->getAttribute('ref'));
+}
+function egLegacyControl(array $f,array $v,array $fields,array $table,array $sum):bool {
+    foreach(['importe','pagado','porPagar'] as $k){
+        $col=$fields[$k]??null;if($col===null)return false;
+        $letter=indexToLetter($col);
+        $expected='SUM('.$letter.($table['encabezado']+1).':'.$letter.$table['fin'].')';
+        $formula=strtoupper(str_replace(['$',' '],'',ltrim((string)($f[$col]??''),'=')));
+        $value=$v[$col]??null;
+        if($formula!==$expected||!is_numeric($value))return false;
+        if(abs(egUnits($value)-$sum[$k])>5000)return false;
+    }
+    return true;
+}
 function egAudit(string $file,string $year):array {
     $zip=new ZipArchive();if($zip->open($file)!==true)throw new RuntimeException('Excel no válido.');
     try{$strings=readStrings($zip);$book=readXml($zip,'xl/workbook.xml');$names=[];foreach($book->getElementsByTagName('sheet') as $sheet)$names[]=$sheet->getAttribute('name');
-        $months=[];$monthNames=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];$extra=[];
-        foreach($names as $sheet){$number=null;foreach($monthNames as $i=>$label)if(strtoupper(trim($sheet))===$label.' '.$year)$number=$i+1;if($number===null){$extra[]=$sheet;continue;}
-            $month=$year.'-'.str_pad((string)$number,2,'0',STR_PAD_LEFT);$table=egTable($zip,$sheet);$headers=[];$rows=[];$sum=['importe'=>0,'pagado'=>0,'porPagar'=>0];$warnings=[];$errors=[];$fields=[];$filteredSubtotal=null;
+        $months=[];$monthNames=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];$extra=[];$legacy=in_array($year,['2022','2023'],true);
+        foreach($names as $sheet){$number=null;if($legacy)$number=egLegacyMonth($sheet,$year);else foreach($monthNames as $i=>$label)if(strtoupper(trim($sheet))===$label.' '.$year)$number=$i+1;if($number===null){$extra[]=$sheet;continue;}
+            $month=$year.'-'.str_pad((string)$number,2,'0',STR_PAD_LEFT);if(isset($months[$month]))throw new RuntimeException('MES_EGRESOS_DUPLICADO');$table=$legacy?egLegacyTable($zip,$sheet):egTable($zip,$sheet);$headers=[];$rows=[];$sum=['importe'=>0,'pagado'=>0,'porPagar'=>0];$warnings=[];$errors=[];$fields=[];$filteredSubtotal=null;$controlOk=false;
             foreach(hsRows($zip,$sheet,$strings) as [$ri,$v,$f]){
                 if($ri===$table['encabezado']){foreach($v as $col=>$label)$headers[strtoupper(trim((string)preg_replace('/\s+/u',' ',hsText($label))))]=$col;
-                    foreach(['fecha'=>'FECHA','banco'=>'BANCO','tipoPago'=>'TIPO DE PAGO','empresa'=>'EMPRESA','rubro'=>'RUBRO','tipoGasto'=>'TIPO DE GASTO','beneficiario'=>'BENEFICIARIO','concepto'=>'CONCEPTO','importe'=>'IMPORTE','porPagar'=>'POR PAGAR','pagado'=>'PAGADO','tipoMov'=>'TIPO MOV','fechaPago'=>'FECHA PAGO'] as $key=>$label){if(!array_key_exists($label,$headers)){if($key==='banco'){$fields[$key]=null;continue;}throw new RuntimeException('Falta columna '.$label.' en '.$sheet);}$fields[$key]=$headers[$label];}continue;}
+                    foreach(['fecha'=>'FECHA','banco'=>'BANCO','tipoPago'=>'TIPO DE PAGO','empresa'=>'EMPRESA','rubro'=>'RUBRO','tipoGasto'=>'TIPO DE GASTO','beneficiario'=>'BENEFICIARIO','concepto'=>'CONCEPTO','importe'=>'IMPORTE','porPagar'=>'POR PAGAR','pagado'=>'PAGADO','tipoMov'=>'TIPO MOV','fechaPago'=>'FECHA PAGO'] as $key=>$label){if(!array_key_exists($label,$headers)){if($key==='banco'||($legacy&&($year==='2022'||$number===1)&&in_array($key,['tipoPago','empresa'],true))){$fields[$key]=null;continue;}throw new RuntimeException('Falta columna '.$label.' en '.$sheet);}$fields[$key]=$headers[$label];}if($legacy&&($year==='2022'||$number===1)&&!isset($headers['NEGOCIO']))throw new RuntimeException('NEGOCIO_HISTORICO_AUSENTE');if($legacy)$fields['negocio']=$headers['NEGOCIO']??null;continue;}
                 if($ri<=$table['encabezado'])continue;
-                if($ri>$table['fin']){if($ri===$table['fin']+1)$filteredSubtotal=['fila'=>$ri,'importe'=>$v[$fields['importe']]??null,'porPagar'=>$v[$fields['porPagar']]??null,'pagado'=>$v[$fields['pagado']]??null];break;}
+                if($ri>$table['fin']){if($ri===$table['fin']+1)$filteredSubtotal=['fila'=>$ri,'importe'=>$v[$fields['importe']]??null,'porPagar'=>$v[$fields['porPagar']]??null,'pagado'=>$v[$fields['pagado']]??null];if(isset($table['controlFila'])&&$ri===$table['controlFila'])$controlOk=egLegacyControl($f,$v,$fields,$table,$sum);break;}
                 $benef=trim((string)($v[$fields['beneficiario']]??''));$concept=trim((string)($v[$fields['concepto']]??''));
                 if($benef===''&&$concept===''){foreach(['importe','pagado','porPagar'] as $key)if(isset($v[$fields[$key]])&&trim((string)$v[$fields[$key]])!==''&&egUnits($v[$fields[$key]])!==0)$errors[]=['fila'=>$ri,'motivo'=>'Importe sin beneficiario o concepto'];continue;}
-                $row=['id'=>'EXCEL-EGRESOS|'.$sheet.'|'.$ri,'mes'=>$month,'mesHoja'=>$month,'hojaOrigen'=>$sheet,'filaOrigen'=>$ri,'claveRegistro'=>'EGRESOS|'.$sheet.'|'.$ri,'fuenteOrigen'=>'excel_original_egresos','fuente'=>'RELACION DE PAGOS '.$year.'.xlsx'];
-                foreach(['banco','tipoPago','empresa','rubro','tipoGasto','tipoMov'] as $key)$row[$key]=trim((string)($fields[$key]===null?'':($v[$fields[$key]]??'')));$row['beneficiario']=$benef;$row['concepto']=$concept;$row['contexto']=$concept;
+                $rowKey=($legacy?$year.'|':'').$sheet.'|'.$ri;$row=['id'=>'EXCEL-EGRESOS|'.$rowKey,'mes'=>$month,'mesHoja'=>$month,'hojaOrigen'=>$sheet,'filaOrigen'=>$ri,'claveRegistro'=>'EGRESOS|'.$rowKey,'fuenteOrigen'=>'excel_original_egresos','fuente'=>'RELACION DE PAGOS '.$year.'.xlsx'];
+                foreach(['banco','tipoPago','empresa','rubro','tipoGasto','tipoMov'] as $key)$row[$key]=trim((string)($fields[$key]===null?'':($v[$fields[$key]]??'')));if($legacy)$row['negocio']=isset($fields['negocio'])?trim((string)($v[$fields['negocio']]??'')):null;$row['beneficiario']=$benef;$row['concepto']=$concept;$row['contexto']=$concept;
                 foreach(['fecha','fechaPago'] as $key){$raw=$v[$fields[$key]]??null;$row[$key.'Original']=$raw;$row[$key]=hsDate($raw);if(!$row[$key]&&($key==='fecha'||trim((string)$raw)!==''))$warnings[]=['fila'=>$ri,'tipo'=>'fecha','campo'=>$key];}
                 try{foreach(['importe','pagado','porPagar'] as $key){$raw=$v[$fields[$key]]??null;$units=egUnits($raw);$row[$key.'Micros']=$units;$row[$key]=$units/1000000;$row[$key.'Original']=$raw;$sum[$key]+=$units;}}
                 catch(Throwable $e){$errors[]=['fila'=>$ri,'motivo'=>'Importe no numérico'];continue;}
@@ -694,9 +735,9 @@ function egAudit(string $file,string $year):array {
                 $row['estatus']=$row['porPagarMicros']>0?($row['pagadoMicros']>0?'Parcial':'Por pagar'):($row['pagadoMicros']>0?'Pagado':'Sin pago registrado');$rows[]=$row;
             }
             $check=['importe'=>0,'pagado'=>0,'porPagar'=>0];$ids=[];foreach($rows as $row){if(isset($ids[$row['claveRegistro']]))$errors[]=['motivo'=>'Clave duplicada'];$ids[$row['claveRegistro']]=true;foreach(array_keys($check) as $key)$check[$key]+=$row[$key.'Micros'];}if($check!==$sum)$errors[]=['motivo'=>'No coinciden totales del detalle'];
-            $audit=['validado'=>!$errors,'registros'=>count($rows),'totalesMicros'=>$sum,'totales'=>array_map(fn($v)=>$v/1000000,$sum),'tablaOrigen'=>$table,'control'=>'TABLA_COMPLETA_SIN_FILTROS','subtotalVisibleExcel'=>$filteredSubtotal,'camposAusentes'=>$fields['banco']===null?['BANCO']:[],'advertencias'=>$warnings,'errores'=>$errors];
+            if(isset($table['controlFila'])&&!$controlOk)$errors[]=['motivo'=>'SUM_HISTORICO_NO_CONCILIADO'];$absent=[];foreach(['banco'=>'BANCO','tipoPago'=>'TIPO DE PAGO','empresa'=>'EMPRESA'] as $k=>$label)if(($fields[$k]??null)===null)$absent[]=$label;$audit=['validado'=>!$errors,'registros'=>count($rows),'totalesMicros'=>$sum,'totales'=>array_map(fn($v)=>$v/1000000,$sum),'tablaOrigen'=>$table,'control'=>isset($table['controlFila'])?'AUTOFILTRO_COMPLETO_SUM_CONCILIADO':'TABLA_COMPLETA_SIN_FILTROS','subtotalVisibleExcel'=>$filteredSubtotal,'camposAusentes'=>$absent,'advertencias'=>$warnings,'errores'=>$errors];
             $months[$month]=['mes'=>$month,'auditoria'=>$audit,'movimientos'=>$rows,'hashContenido'=>hash('sha256',json_encode($rows,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR))];
-        }if(!$months)throw new RuntimeException('No hay hojas mensuales de '.$year);ksort($months);return ['meses'=>$months,'hojasAuxiliaresNoSumadas'=>$extra];
+        }if(!$months)throw new RuntimeException('No hay hojas mensuales de '.$year);if($legacy&&count($months)!==12)throw new RuntimeException('EJERCICIO_HISTORICO_INCOMPLETO');ksort($months);return ['meses'=>$months,'hojasAuxiliaresNoSumadas'=>$extra];
     }finally{$zip->close();}
 }
 const VE_BUILD = '20261119-ui-servicios-desde-excel-qa-1';
