@@ -48,7 +48,9 @@ jobs:
           stage="excel-unificado-stage-egresos-20261211-"+tag
           page="control-egresos-historicos-qa-20261211-"+tag+".php"
           assert source.count("__XQ_STAGE__")==1 and source.count("__XQ_OLD_MOTOR__")==1
-          Path("paquete",page).write_text(source.replace("__QA_HASHES__",hashes).replace("__XQ_STAGE__",stage).replace("__XQ_OLD_MOTOR__",old))
+          rendered=source.replace("__XQ_HASHES__",hashes).replace("__XQ_STAGE__",stage).replace("__XQ_OLD_MOTOR__",old)
+          assert not re.search(r"__XQ_[A-Z_]+__",rendered)
+          Path("paquete",page).write_text(rendered)
           Path("paquete/rutas.txt").write_text(stage+"\n"+page+"\n")
           PY
           php -l "paquete/$(sed -n '2p' paquete/rutas.txt)"
