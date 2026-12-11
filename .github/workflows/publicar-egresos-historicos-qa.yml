@@ -3,6 +3,8 @@ on:
   push:
     branches: [qa/motor-excel-unificado-20261211]
     paths:
+      - 'qa/excel-unificado/motor-excel.php'
+      - 'qa/excel-unificado/test-motor.php'
       - 'qa/excel-unificado/control-egresos-historicos.template.php'
       - 'qa/excel-unificado/publicar-egresos-historicos-qa.sh'
       - '.github/workflows/publicar-egresos-historicos-qa.yml'
@@ -34,6 +36,10 @@ jobs:
             if [ "$f" = motor-excel.php ]; then cp "$src/$f" paquete/stage/; fi
           done
           php "$src/test-motor.php"
+          # Detect accidental duplication of code before staging.
+          test "$(grep -c "^function egAudit(" "$src/motor-excel.php")" = 1
+          test "$(grep -c "^function egLegacyControl(" "$src/motor-excel.php")" = 1
+          test "$(grep -c "^function egLegacySharedSums(" "$src/motor-excel.php")" = 1
           python3 - <<'PY'
           from pathlib import Path
           import hashlib, os, re, subprocess
