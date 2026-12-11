@@ -1,41 +1,15 @@
-name: Publicar Dashboard finanzas motor unificado QA
+# Procedimiento anterior, sustituido por publicar-dashboard-finanzas-referencia-qa.yml.
+# No ejecutar FTPS ni publicar desde esta ruta. Se conserva el historial en Git.
+name: Publicacion financiera QA anterior (retirada)
 on:
-  push:
-    branches: [qa/motor-excel-unificado-20261211]
-    paths:
-      - 'qa/excel-unificado/datos-finanzas-qa.template.php'
-      - 'qa/excel-unificado/preparar-dashboard-finanzas-qa.py'
-      - 'qa/excel-unificado/publicar-dashboard-finanzas-qa.sh'
-      - '.github/workflows/publicar-dashboard-finanzas-qa.yml'
+  workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: deploy-dashboard-direccion
-  cancel-in-progress: false
 jobs:
-  qa:
+  retirada:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          extensions: mbstring,zip,dom,xml,xmlreader,curl
-          coverage: none
-      - name: Validar motor y compatibilidad de cache
+      - name: Informar procedimiento vigente
         run: |
-          set -euo pipefail
-          php -l qa/excel-unificado/datos-finanzas-qa.template.php
-          php qa/excel-unificado/test-motor.php
-          php qa/excel-unificado/datos-finanzas-qa.template.php --test qa/excel-unificado/motor-excel.php
-          python3 -m py_compile qa/excel-unificado/preparar-dashboard-finanzas-qa.py
-          bash -n qa/excel-unificado/publicar-dashboard-finanzas-qa.sh
-      - name: Instalar FTPS
-        run: sudo apt-get update -qq && sudo apt-get install -y lftp
-      - name: Preparar y publicar copia restringida de la interfaz actual
-        env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: bash qa/excel-unificado/publicar-dashboard-finanzas-qa.sh
+          echo "Procedimiento retirado. No se realizan cambios en cPanel."
+          echo "Usar publicar-dashboard-finanzas-referencia-qa.yml para nuevas publicaciones QA."
