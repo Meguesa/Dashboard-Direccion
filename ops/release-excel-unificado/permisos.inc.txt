@@ -1,0 +1,10 @@
+$ctx=portal_authorization_context();
+if(!portal_user_can_tool('dashboard',$ctx)||empty($ctx['resolved'])){http_response_code(403);exit('Acceso restringido.');}
+$groups=$ctx['dashboard_memberships']??[];
+if(!is_array($groups))$groups=[];
+$admin=strtolower(trim((string)(portal_user()['email']??'')))==='gabriel.guerra@juanpablo.com.mx';
+$allowed=[
+    'comercial'=>$admin||in_array('BI_COMERCIAL_LECTURA',$groups,true),
+    'marketing'=>$admin||in_array('BI_MARKETING_LECTURA',$groups,true)
+];
+if(!$allowed['comercial']&&!$allowed['marketing']){http_response_code(403);exit('Acceso restringido.');}
