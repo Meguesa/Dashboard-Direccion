@@ -1,0 +1,37 @@
+name: Publicar control de actualizacion del corte Excel QA
+on:
+  push:
+    branches: [qa/motor-excel-unificado-20261211]
+    paths:
+      - 'qa/excel-unificado/actualizar-corte-qa.template.php'
+      - 'qa/excel-unificado/publicar-actualizar-corte-qa.sh'
+      - '.github/workflows/publicar-actualizar-corte-qa.yml'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring,zip,dom,xml,xmlreader,curl
+          coverage: none
+      - name: Validar motor y control
+        run: |
+          set -euo pipefail
+          php qa/excel-unificado/test-motor.php
+          bash -n qa/excel-unificado/publicar-actualizar-corte-qa.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar control autenticado
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash qa/excel-unificado/publicar-actualizar-corte-qa.sh
