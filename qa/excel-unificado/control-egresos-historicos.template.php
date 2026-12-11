@@ -49,7 +49,7 @@ function xqUpgrade():array {
         token_get_all($new,TOKEN_PARSE);
         $path=XQ_DIR.'/motor-excel.php';$old=file_get_contents($path);
         if(!is_string($old)||!hash_equals(XQ_OLD_MOTOR,hash('sha256',$old)))throw new RuntimeException('SHA_ANTERIOR_NO_COINCIDE');
-        xqBackup(XQ_DIR.'/motor-excel.pre-egresos-2022-2023.php',$old);
+        xqBackup(XQ_DIR.'/motor-excel.pre-formulas-compartidas.php',$old);
         $tmp=tempnam(XQ_DIR,'xq_up_');if($tmp===false)throw new RuntimeException('TEMPORAL_NO_CREADO');
         chmod($tmp,0600);
         if(file_put_contents($tmp,$new,LOCK_EX)!==strlen($new)||!hash_equals(XQ_HASHES['motor-excel.php'],(string)hash_file('sha256',$tmp)))throw new RuntimeException('ESCRITURA_INCOMPLETA');
@@ -57,7 +57,7 @@ function xqUpgrade():array {
         clearstatcache(true,$path);
         if(function_exists('opcache_invalidate'))@opcache_invalidate($path,true);
         if(xqVersion()!=='ACTUALIZADA')throw new RuntimeException('INTEGRIDAD_POSTERIOR_NO_CERTIFICADA');
-        return ['estado'=>'ACTUALIZADA','cachesConservadas'=>true,'respaldo'=>'motor-excel.pre-egresos-2022-2023.php','cronSinCambios'=>true];
+        return ['estado'=>'ACTUALIZADA','cachesConservadas'=>true,'respaldo'=>'motor-excel.pre-formulas-compartidas.php','cronSinCambios'=>true];
     }finally{if($tmp!==null&&is_file($tmp))unlink($tmp);flock($lock,LOCK_UN);fclose($lock);}
 }
 function xqLegacySummary(array $state):array {
@@ -213,7 +213,7 @@ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
         else{
         if(xqVersion()!=='ACTUALIZADA')throw new RuntimeException('ACTUALIZAR_CORRECCION_PRIMERO');
         require_once XQ_DIR.'/ejecucion.php';
-        if(!function_exists('egLegacyMonth'))throw new RuntimeException('VERSION_PHP_NO_ACTUALIZADA');
+        if(!function_exists('egLegacySharedSums'))throw new RuntimeException('VERSION_PHP_NO_ACTUALIZADA');
         $s=xqState();
         if($action==='estado')$out=$s+['historicosEgresos'=>xqLegacySummary($s)];
         elseif($action==='mes'&&is_string($_POST['mes']??null))$out=xqMonth($s,$_POST['mes']);
@@ -235,7 +235,7 @@ $cut=(new DateTimeImmutable('now',new DateTimeZone('America/Monterrey')))->forma
 </style>
 <h1>Dashboard de Dirección · Conciliación Excel QA</h1>
 <p>Vista administrativa de validación. Lee exclusivamente la caché privada del motor unificado. No sustituye el Dashboard productivo, no escribe Excel y no modifica Servicios, Power Automate ni cron.</p>
-<section><h2 style="margin-top:0">Corrección de Egresos 2022 y 2023</h2><p>Motor privado: <strong id="version"><?=htmlspecialchars($version,ENT_QUOTES)?></strong>. La actualización respalda y sustituye exclusivamente motor-excel.php, manteniendo el esquema de las 38 cachés anteriores.</p><p><button id="upgrade">Instalar corrección</button> <button id="retry" disabled>Reprocesar Egresos 2022 y 2023</button></p><div id="upgradeStatus" role="status"></div><table><thead><tr><th>Ejercicio</th><th>Meses</th><th>Movimientos</th><th>Importe</th><th>Pagado</th><th>Por pagar</th><th>Control</th></tr></thead><tbody id="legacy"></tbody></table><p class="note">Comparación con extracción independiente de las versiones consultadas el 11/12/2026. Si el original cambia, una diferencia requiere revisión y no se fuerza a coincidir.</p></section>
+<section><h2 style="margin-top:0">Corrección de Egresos 2022 y 2023 · fórmulas compartidas</h2><p>Motor privado: <strong id="version"><?=htmlspecialchars($version,ENT_QUOTES)?></strong>. La actualización respalda y sustituye exclusivamente motor-excel.php, manteniendo el esquema de las 38 cachés anteriores.</p><p><button id="upgrade">Instalar corrección</button> <button id="retry" disabled>Reprocesar Egresos 2022 y 2023</button></p><div id="upgradeStatus" role="status"></div><table><thead><tr><th>Ejercicio</th><th>Meses</th><th>Movimientos</th><th>Importe</th><th>Pagado</th><th>Por pagar</th><th>Control</th></tr></thead><tbody id="legacy"></tbody></table><p class="note">Comparación con extracción independiente de las versiones consultadas el 11/12/2026. Si el original cambia, una diferencia requiere revisión y no se fuerza a coincidir.</p></section>
 <section><h2 style="margin-top:0">Cobertura histórica</h2><p id="count">Consultando caché…</p><progress id="progress" value="0" max="1"></progress><div id="catalog" class="grid"></div>
 <p><button id="refresh">Actualizar estado</button> <button id="batch">Procesar hasta 3 pendientes</button> <button id="stop" disabled>Detener lote</button></p>
 <p class="note">El lote ejecuta una petición por archivo, secuencialmente, solo mientras la página está abierta. Se detiene ante una incidencia. No programa trabajos. Espacio disponible de la cuota no certificado.</p><div id="msg" role="status" aria-live="polite"></div>

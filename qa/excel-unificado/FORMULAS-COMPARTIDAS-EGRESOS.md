@@ -1,0 +1,5 @@
+# Corrección de fórmulas compartidas de Egresos históricos
+- Inspección directa de XML en originales 2022 y 2023: DICIEMBRE22 I424 hereda SUM de H424, ref H424:I424; ABRIL J339 hereda SUM de I339, ref I339:J339. Las celdas seguidoras contienen f shared sin texto, con el mismo si.
+- 2022: 4347 registros; importes 57098440.819967, 46185213.261153 pagado y 10911179.818814 por pagar. 2023: 4782 registros; 64819491.149336, 49643840.792876 y 15205564.237586. Cálculo independiente de los rangos completos, precisión de micros; 16 controles SUM coinciden a menos de medio centavo. Los otros 8 meses usan tablas.
+- Expandir únicamente SUM relativo de columna, maestro y seguidor reales en el mismo renglón y grupo, rango declarado. Mantener comparación contra valores guardados y rechazar diferencias. Sin cambios al lector moderno ni al esquema de cache. No se publican datos de expedientes.
+- Actualización autorizada por hash exacto del motor de la revisión b4491d5, respaldo independiente del anterior. Reprocesar solamente ejercicios pendientes. No modificar cron, producción ni Excel.

@@ -49,3 +49,23 @@ check(egLegacyControl($formulas,$values,$fields,$range,$sum),'SUM conciliado');
 $bad=$formulas;$bad[6]='SUBTOTAL(109,G5:G6)';check(!egLegacyControl($bad,$values,$fields,$range,$sum),'subtotal rechazado');
 $bad=$values;$bad[6]='101.25';check(!egLegacyControl($formulas,$bad,$fields,$range,$sum),'descuadre rechazado');
 echo "OK: controles historicos sinteticos.\n";
+
+/* Actual shared SUM pattern of 2022-12 and 2023-04, with synthetic values. */
+foreach([[424,7,8],[339,8,9]] as [$r,$from,$to]){
+    $letter=indexToLetter($from);$other=indexToLetter($to);$last=$r-1;
+    $cells=[$from=>['formula'=>'SUM('.$letter.'5:'.$letter.$last.')','type'=>'shared','si'=>'0','ref'=>$letter.$r.':'.$other.$r],
+            $to=>['formula'=>'','type'=>'shared','si'=>'0','ref'=>'']];
+    $resolved=egLegacySharedSums($cells,$r,5,$last);
+    check(($resolved[$to]??null)==='SUM('.$other.'5:'.$other.$last.')','shared SUM follower');
+    $bad=$cells;$bad[$to]['si']='1';check(!isset(egLegacySharedSums($bad,$r,5,$last)[$to]),'wrong shared ID');
+    $bad=$cells;$bad[$from]['ref']=$letter.$r.':'.$other.($r+1);check(!isset(egLegacySharedSums($bad,$r,5,$last)[$to]),'vertical range rejected');
+    $bad=$cells;$bad[$from]['formula']='SUBTOTAL(109,'.$letter.'5:'.$letter.$last.')';check(!isset(egLegacySharedSums($bad,$r,5,$last)[$to]),'filtered master rejected');
+    $bad=$cells;$bad[$from]['formula']='SUM($'.$letter.'5:$'.$letter.$last.')';check(!isset(egLegacySharedSums($bad,$r,5,$last)[$to]),'absolute master rejected');
+}
+$xml=new DOMDocument();$xml->loadXML('<worksheet><sheetData><row r="7"><c r="G7"><f>SUM(G5:G6)</f></c><c r="H7"><f t="shared" si="0" ref="H7:I7">SUM(H5:H6)</f></c><c r="I7"><f t="shared" si="0"/></c></row></sheetData></worksheet>');
+$range=egLegacyFilterRange('A4:K7');$range['formulasControl']=egLegacyControlFormulas($xml,$range);
+check($range['formulasControl'][8]==='SUM(I5:I6)','XML shared formula expansion');
+$fields=['importe'=>6,'porPagar'=>7,'pagado'=>8];$values=[6=>'100.25',7=>'20.25',8=>'80'];$formulas=[6=>'SUM(G5:G6)',7=>'SUM(H5:H6)',8=>''];$sum=['importe'=>100250000,'porPagar'=>20250000,'pagado'=>80000000];
+check(egLegacyControl($formulas,$values,$fields,$range,$sum),'shared SUM control reconciled');
+$bad=$values;$bad[8]='80.01';check(!egLegacyControl($formulas,$bad,$fields,$range,$sum),'shared SUM mismatch rejected');
+echo "OK: shared SUM XML controls.\n";

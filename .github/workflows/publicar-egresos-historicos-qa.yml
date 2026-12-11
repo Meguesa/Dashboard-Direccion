@@ -41,7 +41,7 @@ jobs:
           names=["motor-excel.php","fuentes.php","ejecucion.php","cron-excel-qa.php"]
           hashes="["+",".join("'"+n+"'=>'"+hashlib.sha256((Path("qa/excel-unificado")/n).read_bytes()).hexdigest()+"'" for n in names)+"]"
           source=Path("qa/excel-unificado/control-egresos-historicos.template.php").read_text()
-          old=hashlib.sha256(subprocess.check_output(["git","show","0fa9ed5a2ed16c635375283778712c9d31322902:qa/excel-unificado/motor-excel.php"])).hexdigest()
+          old=hashlib.sha256(subprocess.check_output(["git","show","b4491d5040f5f75a940e7b6260987c0de31123e3:qa/excel-unificado/motor-excel.php"])).hexdigest()
           assert source.count("__XQ_HASHES__")==1
           tag=os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"]
           assert re.fullmatch(r"[0-9]+-[0-9]+",tag)
