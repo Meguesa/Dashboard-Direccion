@@ -1,3 +1,5 @@
+> **Referencia histórica — estado al 05/11/2026.** El contenido siguiente se conserva por trazabilidad; sus estados de permisos, despliegue y cachés corresponden a aquel momento. Para el estado operativo actual, consultar [la guía de producción](../docs/operacion/estado-produccion.md). No restaurar este paquete automáticamente.
+
 # Código recuperado de cPanel: migración Excel
 
 Estado: pruebas. No aprobado para producción. Rama sin despliegue automático.

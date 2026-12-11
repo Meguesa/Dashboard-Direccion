@@ -1,3 +1,5 @@
+> **Actualización 11/12/2026:** la versión vigente permite seleccionar dos fechas independientes; Egresos diferencia fecha de registro y fecha de pago. Los selectores son compactos y están alineados a la izquierda; las tarjetas conservan el ancho completo. El ajuste de tipografía de Ingresos restaura el tamaño normal cuando vuelven valores válidos. Consultar [estado de producción](../../docs/operacion/estado-produccion.md) para ejecuciones y fuentes. Este README conserva el registro inicial abajo.
+
 # Comparativas seleccionables en producción
 Solicitud de Gabriel: quitar el aviso amarillo de Marketing y permitir comparación diaria, mensual y anual sin mostrar simultáneamente todas las comparaciones.
 - Se conserva el lector ya funcionando de Marketing, sin el bloque visual de diagnóstico.

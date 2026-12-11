@@ -491,7 +491,7 @@ async function escribirDashboardCacheIndexedDb() {
             self.assertIn("Cache deduplication passed", result.stdout)
 
     def test_targeted_ftps_repair_does_not_mirror_dashboard(self):
-        workflow = (ROOT / ".github/workflows/reparar-dashboard-motores-ventas.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / "archivo/workflows/2026-12-11/reparar-dashboard-motores-ventas.yml").read_text(encoding="utf-8")
         self.assertIn("ventas-excel-preview.php actualizar-motores.php", workflow)
         self.assertIn("set ftp:sync-mode true", workflow)
         self.assertIn("cmp -s", workflow)
@@ -580,7 +580,7 @@ async function escribirDashboardCacheIndexedDb() {
         self.assertIn("opcache_invalidate", promoter)
         self.assertIn("Actualizar motor privado (GitHub)", admin)
         self.assertIn("egresos_engine|egresos_engine", "egresos_engine|egresos_engine")
-        workflow = (ROOT / ".github/workflows/publicar-dashboard-excel-produccion.yml").read_text()
+        workflow = (ROOT / "archivo/workflows/2026-12-11/publicar-dashboard-excel-produccion.yml").read_text()
         self.assertIn("php -l deploy-excel-directo/actualizar-motor-egresos.php", workflow)
 
     def test_expense_historical_cache_integrity_and_year_revalidation(self):
