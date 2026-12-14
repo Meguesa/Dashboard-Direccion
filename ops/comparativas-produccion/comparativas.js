@@ -302,29 +302,33 @@
     if(models.some(m=>!m))return null;
     const first=models[0],series=[];
     const modality=m=>m==="ui"?"Uso Inmediato":"Previsión";
-    const labels=first.type==="bar"?[first.periodA,first.periodB]:first.labels;
+    // Keep the chart legend and category axis concise. Coverage and partial
+    // periods remain disclosed by the existing chart note and point metadata.
+    const periodName=p=>mode==="annual"?p.label.slice(0,4):mode==="daily"?fmtDay(p.day):fmtMonth(p.months[0]);
+    const nameA=periodName(range.a),nameB=periodName(range.b);
+    const labels=first.type==="bar"?[nameA,nameB]:first.labels;
     const add=(label,points,colorIndex,dashed,reference)=>series.push({label,points,colorIndex,dashed,reference});
     if(split){
       models.forEach((model,i)=>{
         const label=modality(metrics[i]);
         if(model.type==="bar")add(label,[model.a[0],model.b[0]],i,false,metrics[i]);
         else{
-          add(label+" · A ("+model.periodA+")",model.a,i,false,metrics[i]);
-          add(label+" · B ("+model.periodB+")",model.b,i,true,metrics[i]);
+          add(label+" · "+nameA,model.a,i,false,metrics[i]);
+          add(label+" · "+nameB,model.b,i,true,metrics[i]);
         }
       });
     }else if(first.type==="bar"){
       const outside={value:null,outside:true,label:"",reason:""};
-      add("Periodo A · "+first.periodA,[first.a[0],outside],0,false,null);
-      add("Periodo B · "+first.periodB,[outside,first.b[0]],1,false,null);
+      add(nameA,[first.a[0],outside],0,false,null);
+      add(nameB,[outside,first.b[0]],1,false,null);
     }else{
-      add("Periodo A · "+first.periodA,first.a,0,false,null);
-      add("Periodo B · "+first.periodB,first.b,1,true,null);
+      add(nameA,first.a,0,false,null);
+      add(nameB,first.b,1,true,null);
     }
     const extra=split?"La gráfica siempre muestra ambas modalidades; las tarjetas conservan el indicador seleccionado.":
       k==="parque"?"Parque conserva el total de servicios de su gráfica vigente; no se infiere una clasificación.":
       k==="ventas"?"El detalle contractual agregado no distingue modalidades; para Uso Inmediato y Previsión elige un importe comercial mensual o anual.":"";
-    return {type:split?"line":first.type,labels,series,split,note:[first.note,extra,split&&first.type==="line"?"Línea continua: periodo A. Línea discontinua: periodo B.":""].filter(Boolean).join(" ")};
+    return {type:split?"line":first.type,labels,series,split,note:[first.note,extra,split&&first.type==="line"?"Línea continua: "+nameA+". Línea discontinua: "+nameB+".":""].filter(Boolean).join(" ")};
   }
   // Break the line whenever coverage is missing. A confirmed zero is a real point.
   function lineSegments(points){

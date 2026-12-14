@@ -132,3 +132,16 @@ const uiRow={origen:"Capillas",mes:"2026-11",fechaServicio:"2026-11-10",previsio
 window.state.datos.servicios.push(uiRow);
 assert.equal(service("capillas","ui",{months:["2026-11"],day:"2026-11-10"}).value,2);
 console.log("OK: modalidades simultaneas, colores por modalidad, estilos A/B, Capillas/Parque, fechas independientes y datos faltantes.");
+
+const incomeYearLegend=comparisonChartModel("ingresos","importe","annual",annual,current,fake);
+assert.deepEqual(incomeYearLegend.series.map(s=>s.label),["2026","2025"]);
+assert.deepEqual(capYear.series.map(s=>s.label),["Uso Inmediato · 2026","Uso Inmediato · 2025","Previsión · 2026","Previsión · 2025"]);
+assert.deepEqual(salesMonth.labels,["diciembre de 2026","diciembre de 2025"]);
+assert.equal(salesMonth.series[0].points[0].provisional,true);
+const dayLegend=comparisonChartModel("egresos","pagado","daily",plan("daily","2026-12-14","2025-12-14",current),current,fake);
+assert.deepEqual(dayLegend.labels,["14/12/2026","14/12/2025"]);
+assert.deepEqual(dayLegend.series.map(s=>s.label),dayLegend.labels);
+assert.equal(dayLegend.series[0].points[0].provisional,true);
+assert.deepEqual(comparisonChartModel("marketing","roi","annual",zero,"2026-01-05",fake).series.map(s=>s.label),["2026","2025"]);
+assert.ok(!capYear.note.includes("periodo A"));
+console.log("OK: leyendas con fechas y años reales, modalidades, cortes parciales y ejercicios sin meses cerrados.");
