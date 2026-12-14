@@ -1,0 +1,60 @@
+name: Validar preparación de ejercicios 2027+
+on:
+  pull_request:
+    paths:
+      - 'qa/ejercicios-anuales/**'
+      - 'tests/test_ejercicios_anuales.php'
+      - '.github/workflows/validar-ejercicios-anuales.yml'
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a244be28866cab3a1c8a9f8da78051c21f5ef19c
+          path: .ci-ventas-2026
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          extensions: mbstring, zip, dom, xml, xmlreader, curl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openpyxl
+      - name: Crear libro sintético 2027 (sin información empresarial)
+        run: |
+          python - <<'PY'
+          from openpyxl import Workbook
+          w=Workbook()
+          w.remove(w.active)
+          def sheet(name, data, total, bad_header=False):
+              s=w.create_sheet(name)
+              for i,v in {1:'ASESOR',7:'MONTO TOTAL',8:'SERVICIOS',21:'SERVICIOS',22:'PROPIEDADES',23:'TOTAL X ASESOR'}.items(): s.cell(2,i,v)
+              for i,v in {8:'AF',9:'CH' if not bad_header else 'OTRO',10:'UI',16:'Nicho'}.items(): s.cell(3,i,v)
+              for n,(a,v,af,ch,t,nichos) in enumerate(data,4):
+                  for i,x in {1:a,2:v,7:v,8:af,9:ch,10:0,16:nichos,22:t,23:af+ch+t}.items(): s.cell(n,i,x)
+              s.cell(4+len(data),1,'TOTAL')
+              s.cell(4+len(data),7,total)
+          sheet('ENERO',[('ASESOR PRUEBA A',1000,1,1,1,1),('ASESOR PRUEBA B',2000,0,2,0,0)],3000)
+          sheet('FEBRERO',[('ASESOR PRUEBA A',0,0,0,0,0)],0)
+          sheet('MARZO',[('ASESOR PRUEBA A',100,1,0,0,0)],999)
+          sheet('ABRIL',[('ASESOR PRUEBA A',100,1,0,0,0),('ASESOR PRUEBA A',100,1,0,0,0)],200)
+          sheet('MAYO',[('ASESOR PRUEBA A',100,1,0,0,0)],100,True)
+          m=w.create_sheet('METAS')
+          m.append(['ENERO 2026'])
+          m.append(['ASESOR PRUEBA B',0,9999])
+          m.append(['ENERO 2027'])
+          m.append(['ASESOR PRUEBA A',0,4000])
+          w.save('/tmp/ventas-anuales-2027-fixture.xlsx')
+          PY
+      - name: Validar sintaxis, descubrimiento y auditoría del ejercicio nuevo
+        run: |
+          set -euo pipefail
+          for f in qa/ejercicios-anuales/*.php; do php -l "$f"; done
+          php tests/test_ejercicios_anuales.php /tmp/ventas-anuales-2027-fixture.xlsx
+          echo 'Ejercicios anuales: catálogo de tres fuentes y lector 2027 validados con datos sintéticos. No despliegue.' >> "$GITHUB_STEP_SUMMARY"

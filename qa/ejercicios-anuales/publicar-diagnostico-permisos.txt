@@ -1,0 +1,1 @@
+Publicar únicamente el diagnóstico administrativo de lectura de Graph, para distinguir acceso al archivo ancla, carpeta VENTAS y enumeración. No cambiar permisos, credenciales, cron, motor anual ni producción.

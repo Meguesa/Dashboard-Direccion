@@ -1,0 +1,1 @@
+Publicar solamente el candidato de QA V2 en URL independiente. Pruebas CI completadas: workflow 48629624440. Se leen y verifican los activos vigentes, no se cambia index.php ni archivo productivo, no se modifica Power Automate ni cron. Mantener QA anterior y producción disponibles. No fusionar a main.

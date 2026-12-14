@@ -1,0 +1,1 @@
+Publicar QA V4 en URL independiente, sin sobrescribir QA V3 ni producción. CI 48647493202 exitosa. Corregir exclusivamente tabla por tipo de servicio, unidades aditivas y detalles, monto estimado y alertas de captura. Preservar detalle por asesor, tickets nominales, comparativo 2025 y motores/cron. Verificar activos de producción antes y después.

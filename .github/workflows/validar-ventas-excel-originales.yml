@@ -1,0 +1,140 @@
+name: Validar lector QA de Ventas Excel originales
+on:
+  pull_request:
+    paths:
+      - 'qa/ventas-excel-directo/**'
+      - 'tests/test_ventas_excel_qa.php'
+      - 'tests/test_ventas_qa_v2.cjs'
+      - 'tests/test_ventas_qa_v3.cjs'
+      - 'tests/test_ventas_qa_v4.cjs'
+      - 'tests/test_ventas_qa_v5.cjs'
+      - 'tools/build_ventas_qa_v2.py'
+      - 'tools/build_ventas_qa_v3.py'
+      - 'tools/build_ventas_qa_v4.py'
+      - 'tools/build_ventas_qa_v5.py'
+      - '.github/workflows/validar-ventas-excel-originales.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          extensions: mbstring, zip, dom, xml, xmlreader, curl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openpyxl
+      - name: Generar libro sintético para probar el lector original
+        run: |
+          python - <<'PY'
+          from openpyxl import Workbook
+          w=Workbook()
+          s=w.active
+          s.title='DASHBOARD'
+          s.append(['Mes','Tipo_Registro','Fuente','Clave_Registro','Monto_Venta','Hoja_Origen','Fila_Origen','Numero_Contrato','Referencia','Total_Contrato'])
+          s.append(['2026-12','Transaccion','CONTRATOS','a',100,'AGUA FRIA',30,'VI-TEST-1-AF','R1',100])
+          s.append(['2026-12','Transaccion','CONTRATOS','b',300,'LOTES',50,'TS-TEST-3','R3',300])
+          def row(sheet, r, code, ref, amount, start):
+              for c,v in {2:code,3:ref,26:amount,start:5,start+1:'DICIEMBRE',start+2:2026}.items():
+                  sheet.cell(r,c,v)
+          l=w.create_sheet('LOTES')
+          row(l,50,'TS-TEST-3','R3',300,27)
+          c=w.create_sheet('CHURUBUSCO')
+          row(c,80,'VI-TEST-5','R5',200,29)
+          a=w.create_sheet('AGUA FRIA')
+          row(a,30,'VI-TEST-1AF','R1',100,27)
+          row(a,31,'VI-TEST-2AF','R2',250,29)
+          w.save('/tmp/ventas-qa-fixture.xlsx')
+          PY
+      - name: Probar auditor sin conectarse a Microsoft Graph ni cPanel
+        run: |
+          set -euo pipefail
+          php -l qa/ventas-excel-directo/lector-ventas-qa.php
+          php -l qa/ventas-excel-directo/ventas-excel-auditoria-20261210.php
+          php tests/test_ventas_excel_qa.php /tmp/ventas-qa-fixture.xlsx
+          echo 'QA solo lectura: no se despliega ni se modifica el Excel.' >> "$GITHUB_STEP_SUMMARY"
+
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Construir y validar QA V2 desde una simulación del Dashboard vigente
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v2-original /tmp/ventas-v2-release
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          src=Path('cpanel-preview-20261105/dashboard-egresos-preview')
+          inp=Path('/tmp/ventas-v2-original')
+          mapping={'app.js':'app-modalidad-ventas-capillas-20261210-v1.js','graph.js':'graph-servicios-capillas-mensual-20261203-v1.js','dashboard-yoy-comparison.js':'dashboard-yoy-comparison-capillas-20261203-v1.js'}
+          for old,new in mapping.items():
+              shutil.copyfile(src/old,inp/new)
+          s=(src/'index.php').read_text()
+          for old,new in mapping.items():
+              if old.startswith('dashboard-yoy'):
+                  continue
+              assert s.count('src="'+old+'?')==1,old
+              s=s.replace('src="'+old+'?', 'src="'+new+'?')
+          s=s.replace('src="servicios-capillas-directos.js?', 'src="servicios-capillas-directos-20261210-ui-v4.js?')
+          s=s.replace('href="styles.css?', 'href="styles-modalidad-ventas-capillas-20261210-v1.css?')
+          s=s.replace('</body>', '<script id="dashboardYoyComparisonScript" src="dashboard-yoy-comparison-capillas-20261203-v1.js?v=20261203-yoy-capillas-local-v1"></script>\n</body>')
+          (inp/'index.php').write_text(s)
+          PY
+          sha256sum /tmp/ventas-v2-original/* >/tmp/ventas-v2-original.sha
+          python -m py_compile tools/build_ventas_qa_v2.py
+          python tools/build_ventas_qa_v2.py /tmp/ventas-v2-original /tmp/ventas-v2-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v2-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v2-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v2-release/ventas-dashboard-qa-v2.php
+          node tests/test_ventas_qa_v2.cjs /tmp/ventas-v2-release
+          node tests/test_servicios_capillas_mensuales.js
+          echo 'Construcción QA verificada sin publicar ni alterar los activos de entrada.' >> "$GITHUB_STEP_SUMMARY"
+
+
+      - name: Construir QA V3 y probar tickets y comparativos
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v3-release
+          python -m py_compile tools/build_ventas_qa_v3.py
+          python tools/build_ventas_qa_v3.py /tmp/ventas-v2-original /tmp/ventas-v3-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v3-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v3-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v3-release/ventas-dashboard-qa-v3.php
+          node tests/test_ventas_qa_v3.cjs /tmp/ventas-v3-release
+          echo 'QA V3: tickets nominales y comparativo comercial validados; sin cambios productivos.' >> "$GITHUB_STEP_SUMMARY"
+
+
+      - name: Construir QA V4 y verificar unidades, importes y detalle por asesor
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v4-release
+          python -m py_compile tools/build_ventas_qa_v4.py
+          python tools/build_ventas_qa_v4.py /tmp/ventas-v2-original /tmp/ventas-v4-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v4-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v4-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v4-release/ventas-dashboard-qa-v4.php
+          node tests/test_ventas_qa_v4.cjs /tmp/ventas-v4-release
+          echo 'QA V4: categorías sin doble conteo y estimaciones identificadas; sin cambios productivos.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Construir QA V5 y verificar transición anual independiente
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ventas-v5-release
+          python -m py_compile tools/build_ventas_qa_v5.py
+          python tools/build_ventas_qa_v5.py /tmp/ventas-v2-original /tmp/ventas-v5-release
+          sha256sum -c /tmp/ventas-v2-original.sha
+          (cd /tmp/ventas-v5-release && sha256sum -c manifest.sha256)
+          for f in /tmp/ventas-v5-release/*.js; do node --check "$f"; done
+          php -l /tmp/ventas-v5-release/ventas-dashboard-qa-v5.php
+          node tests/test_ventas_qa_v5.cjs /tmp/ventas-v5-release
+          echo 'QA V5: transición 2026/2027 probada sin alterar producción.' >> "$GITHUB_STEP_SUMMARY"

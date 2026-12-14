@@ -1,0 +1,79 @@
+name: Publicar diagnóstico de permisos Ventas anuales QA
+on:
+  push:
+    branches:
+      - qa/ventas-excel-original-20261210
+    paths:
+      - 'qa/ejercicios-anuales/publicar-diagnostico-permisos.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar sintaxis
+        run: php -l qa/ejercicios-anuales/permisos-ventas-anuales-qa.php
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar exclusivamente diagnóstico administrativo
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p antes despues
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            cls -1 > antes/lista.txt;
+            get index.php -o antes/index.php;
+            get ejercicios-anuales-qa.php -o antes/ejercicios-anuales-qa.php;
+            get ventas-qa-private/ejercicios-anuales/motor-ejercicios.php -o antes/motor-ejercicios.php;
+            bye;
+          "
+          if grep -Eq '(^|/)permisos-ventas-anuales-qa\.php$' antes/lista.txt; then
+            echo "::error::No sobrescribir diagnóstico existente"; exit 1
+          fi
+          test -s antes/index.php && test -s antes/ejercicios-anuales-qa.php && test -s antes/motor-ejercicios.php
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            put qa/ejercicios-anuales/permisos-ventas-anuales-qa.php -o permisos-ventas-anuales-qa.php;
+            get permisos-ventas-anuales-qa.php -o despues/permisos-ventas-anuales-qa.php;
+            get index.php -o despues/index.php;
+            get ejercicios-anuales-qa.php -o despues/ejercicios-anuales-qa.php;
+            get ventas-qa-private/ejercicios-anuales/motor-ejercicios.php -o despues/motor-ejercicios.php;
+            bye;
+          "
+          cmp qa/ejercicios-anuales/permisos-ventas-anuales-qa.php despues/permisos-ventas-anuales-qa.php
+          for f in index.php ejercicios-anuales-qa.php motor-ejercicios.php; do cmp "antes/$f" "despues/$f"; done
+      - name: Comprobar acceso autenticado
+        run: |
+          set -euo pipefail
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/permisos-ventas-anuales-qa.php)"
+          case "$code" in 302|303|401|403) ;; *) exit 1;; esac
+          echo 'Diagnóstico instalado. Motor y producción intactos; no se modifican permisos.' >> "$GITHUB_STEP_SUMMARY"
