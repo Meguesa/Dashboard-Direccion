@@ -237,7 +237,7 @@
       // Preserve the same monthly grouping as the existing Dashboard KPIs.
       if(!rows.length&&!(direct&&m===today().slice(0,7)))return unavailable("Sin cobertura de servicios en "+m+".");
       const modality=r=>typeof window.obtenerTipoContratoServicioCapillas==="function"?window.obtenerTipoContratoServicioCapillas(r):normal(r.previsionUsoInmediato||r.prevision_uso_inmediato||r.Prevision_Uso_Inmediato);
-      const matches=r=>metric==="total"||(metric==="prevision"?normal(modality(r)).includes("PREVISION"):normal(modality(r)).includes("USO INMEDIATO"));
+      const matches=r=>metric==="total"||(metric==="prevision"?normal(modality(r)).includes("PREVISION"):(normal(modality(r)).includes("USO INMEDIATO")||normal(modality(r))==="UI"));
       const eligible=rows.filter(matches);
       if(p.day){
         missing+=eligible.filter(r=>!date(r)).length;
@@ -258,12 +258,12 @@
       return service(k,metric,p);
     }catch(e){return unavailable("No se pudo calcular con los datos cargados.");}
   }
-  const chartModules=new Set(["ingresos","egresos","ventas","marketing"]);
+  const chartModules=new Set(Object.keys(specs));
   const monthDays=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7),0)).getUTCDate();
   const monthNames=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
   function comparisonSeries(k,metric,mode,range,now=today(),read=evaluate){
     if(!chartModules.has(k)||!range||!metricSupported(k,metric,mode))return null;
-    const dailyTrend=mode==="monthly"&&(k==="ingresos"||k==="egresos"||k==="ventas"&&["contratos","nominal"].includes(metric));
+    const dailyTrend=mode==="monthly"&&(k==="ingresos"||k==="egresos"||k==="capillas"||k==="parque"||k==="ventas"&&["contratos","nominal"].includes(metric));
     const type=mode==="annual"||dailyTrend?"line":"bar";
     const previous=chartFinanceCache;chartFinanceCache=new Map();
     try{
@@ -292,6 +292,40 @@
       return {type,labels,a:readDays(ma),b:readDays(mb),periodA:range.a.label,periodB:range.b.label,note:range.note};
     }finally{chartFinanceCache=previous;}
   }
+  // Preserve the selected indicator in the cards, but show both modalities
+  // together in the Ventas and Capillas chart. Never infer modalities for
+  // contract aggregates or Parque's existing total-only operational series.
+  function comparisonChartModel(k,metric,mode,range,now=today(),read=evaluate){
+    const split=k==="capillas"||k==="ventas"&&["comercial","prevision","ui"].includes(metric);
+    const metrics=split?["ui","prevision"]:[metric];
+    const models=metrics.map(m=>comparisonSeries(k,m,mode,range,now,read));
+    if(models.some(m=>!m))return null;
+    const first=models[0],series=[];
+    const modality=m=>m==="ui"?"Uso Inmediato":"Previsión";
+    const labels=first.type==="bar"?[first.periodA,first.periodB]:first.labels;
+    const add=(label,points,colorIndex,dashed,reference)=>series.push({label,points,colorIndex,dashed,reference});
+    if(split){
+      models.forEach((model,i)=>{
+        const label=modality(metrics[i]);
+        if(model.type==="bar")add(label,[model.a[0],model.b[0]],i,false,metrics[i]);
+        else{
+          add(label+" · A ("+model.periodA+")",model.a,i,false,metrics[i]);
+          add(label+" · B ("+model.periodB+")",model.b,i,true,metrics[i]);
+        }
+      });
+    }else if(first.type==="bar"){
+      const outside={value:null,outside:true,label:"",reason:""};
+      add("Periodo A · "+first.periodA,[first.a[0],outside],0,false,null);
+      add("Periodo B · "+first.periodB,[outside,first.b[0]],1,false,null);
+    }else{
+      add("Periodo A · "+first.periodA,first.a,0,false,null);
+      add("Periodo B · "+first.periodB,first.b,1,true,null);
+    }
+    const extra=split?"La gráfica siempre muestra ambas modalidades; las tarjetas conservan el indicador seleccionado.":
+      k==="parque"?"Parque conserva el total de servicios de su gráfica vigente; no se infiere una clasificación.":
+      k==="ventas"?"El detalle contractual agregado no distingue modalidades; para Uso Inmediato y Previsión elige un importe comercial mensual o anual.":"";
+    return {type:split?"line":first.type,labels,series,split,note:[first.note,extra,split&&first.type==="line"?"Línea continua: periodo A. Línea discontinua: periodo B.":""].filter(Boolean).join(" ")};
+  }
   // Break the line whenever coverage is missing. A confirmed zero is a real point.
   function lineSegments(points){
     const out=[];let run=[];
@@ -302,7 +336,7 @@
     if(run.length)out.push(run);
     return out;
   }
-  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance,contracts,contractDataValid,marketing,service,metricSupported,variance,restaurarTipografiaIngresos,comparisonSeries,lineSegments};return;}
+  if(typeof module==="object"&&module.exports){module.exports={localDay,plan,months,sum,numeric,exactAmount,finance,contracts,contractDataValid,marketing,service,metricSupported,variance,restaurarTipografiaIngresos,comparisonSeries,comparisonChartModel,lineSegments};return;}
   if(window.__JJPComparativasFlexibles)return;
   window.__JJPComparativasFlexibles=true;
   const format=(v,t)=>!fin(v)?"—":t==="money"?new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"}).format(v):t==="ratio"?v.toFixed(2)+"x":new Intl.NumberFormat("es-MX",{maximumFractionDigits:0}).format(v);
@@ -314,111 +348,114 @@
     if(document.getElementById("jjpComparativasStyles"))return;
     const s=el("style");s.id="jjpComparativasStyles";
     s.textContent="#marketingExcelQAEstado,#marketingExcelCorteLive{display:none!important}.jjp-cmp-replaced{display:none!important}.jjp-cmp{box-sizing:border-box;width:100%;max-width:100%;background:#fff;border:1px solid #dfe4e9;border-radius:14px;margin:16px 0;padding:16px 20px;color:#172d41;box-shadow:0 2px 7px #243a4810}.jjp-cmp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.jjp-cmp h3{font-size:1rem;margin:0 0 3px;font-weight:750}.jjp-cmp-caption{font-size:12px;color:#657487;margin:0;line-height:1.4}.jjp-cmp .jjp-cmp-controls{display:flex;align-items:flex-end;justify-content:flex-start;flex-wrap:wrap;gap:10px;margin:12px 0 14px;width:auto;max-width:100%;text-align:left}\n.jjp-cmp .jjp-cmp-controls label{box-sizing:border-box;display:flex;flex-direction:column;flex:0 1 148px;width:148px;min-width:0;max-width:100%;margin:0;font-size:11px;text-transform:uppercase;letter-spacing:.025em;font-weight:700;color:#526375;gap:5px;text-align:left}\n.jjp-cmp .jjp-cmp-controls label:first-child{flex:0 1 250px;width:250px;min-width:0}\n.jjp-cmp .jjp-cmp-controls label:nth-child(2){flex:0 1 116px;width:116px}\n.jjp-cmp .jjp-cmp-controls select,.jjp-cmp .jjp-cmp-controls input{box-sizing:border-box;display:block;flex:none;width:100%;min-width:0;max-width:100%;height:36px;min-height:36px;margin:0;padding:7px 10px;border:1px solid #d2dae2;border-radius:7px;background:#fff;color:#172d41;font-family:inherit;font-size:13px;line-height:20px;letter-spacing:normal;text-transform:none;font-weight:500;text-align:left;outline:none;box-shadow:0 1px 2px #182c4007;transition:border-color .15s,box-shadow .15s}\n.jjp-cmp .jjp-cmp-controls select{cursor:pointer;padding-right:25px;white-space:nowrap;text-overflow:ellipsis}\n.jjp-cmp .jjp-cmp-controls input[type=date],.jjp-cmp .jjp-cmp-controls input[type=month]{color-scheme:light}\n.jjp-cmp .jjp-cmp-controls select:hover,.jjp-cmp .jjp-cmp-controls input:hover{border-color:#aebbc9}\n.jjp-cmp .jjp-cmp-controls select:focus,.jjp-cmp .jjp-cmp-controls input:focus{border-color:#b38a42;box-shadow:0 0 0 3px #b38a4222}\n.jjp-cmp-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}.jjp-cmp-card{background:#f5f7f9;border:1px solid #e0e5e9;border-radius:10px;padding:12px 15px;min-width:0}.jjp-cmp-label{display:block;color:#526375;font-size:12px;font-weight:600;text-transform:capitalize}.jjp-cmp-value{display:block;font-size:clamp(18px,1.5vw,24px);line-height:1.3;font-weight:750;margin-top:5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.jjp-cmp-small{display:block;color:#64748b;font-size:11px;margin-top:4px;line-height:1.35}.jjp-cmp-note{font-size:12px;color:#64748b;margin:9px 0 0;line-height:1.4}.jjp-cmp .jjp-cmp-up{color:#167445}.jjp-cmp .jjp-cmp-down{color:#a43a31}@media(max-width:700px){.jjp-cmp{padding:13px}.jjp-cmp-grid{grid-template-columns:1fr}}\n@media(max-width:510px){.jjp-cmp .jjp-cmp-controls label,.jjp-cmp .jjp-cmp-controls label:nth-child(2){flex:0 1 calc(50% - 5px);width:calc(50% - 5px)}.jjp-cmp .jjp-cmp-controls label:first-child{flex:0 1 100%;width:100%}}";
-    s.textContent+="\n.jjp-cmp-chart{margin-top:15px;border-top:1px solid #e0e5e9;padding-top:14px}.jjp-cmp-chart[hidden]{display:none!important}.jjp-cmp-chart h4{margin:0 0 8px;font-size:14px;font-weight:700}.jjp-cmp-chart-legend{display:flex;gap:10px 20px;flex-wrap:wrap;font-size:12px;color:#526375}.jjp-cmp-chart-key{display:inline-flex;align-items:center;gap:6px}.jjp-cmp-chart-swatch{width:21px;border-top:3px solid;border-radius:1px}.jjp-cmp-chart-b{border-top-style:dashed}.jjp-cmp-chart-canvas{max-width:100%;overflow-x:auto;margin-top:7px}.jjp-cmp-chart-canvas svg{display:block;width:100%;min-width:430px;height:auto}.jjp-cmp-chart-tick{font-size:11px;fill:#526375;font-family:inherit}.jjp-cmp-chart-empty{margin:18px 0;color:#657487;font-size:13px}.jjp-cmp-chart-details{margin-top:8px;font-size:12px;color:#526375}.jjp-cmp-chart-details summary{cursor:pointer}.jjp-cmp-chart-table{overflow:auto;max-height:280px}.jjp-cmp-chart-table table{border-collapse:collapse;width:100%;font-size:12px}.jjp-cmp-chart-table th,.jjp-cmp-chart-table td{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;white-space:normal}";
+    s.textContent+="\n.jjp-cmp-chart{margin-top:15px;border-top:1px solid #e0e5e9;padding-top:14px}.jjp-cmp-chart[hidden]{display:none!important}.jjp-cmp-chart h4{margin:0 0 8px;font-size:14px;font-weight:700}.jjp-cmp-chart-empty{margin:18px 0;color:#657487;font-size:13px}.jjp-cmp-chart-details{margin-top:8px;font-size:12px;color:#526375}.jjp-cmp-chart-details summary{cursor:pointer}.jjp-cmp-chart-table{overflow:auto;max-height:280px}.jjp-cmp-chart-table table{border-collapse:collapse;width:100%;font-size:12px}.jjp-cmp-chart-table th,.jjp-cmp-chart-table td{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;white-space:normal}";
     document.head.append(s);
   }
-  const SVG_NS="http://www.w3.org/2000/svg";
-  const chartColors=["#2563eb","#c5537b"];
-  function svgNode(tag,attrs={},label){
-    const n=document.createElementNS(SVG_NS,tag);
-    for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));
-    if(label!==undefined)n.textContent=label;
-    return n;
-  }
-  function chartAxis(v,kind){
-    const n=new Intl.NumberFormat("es-MX",{notation:"compact",maximumFractionDigits:1}).format(v);
-    return kind==="money"?"$"+n:kind==="ratio"?n+"x":n;
-  }
+  // Use the exact charting library and container classes of the live Dashboard.
+  const originalChartIds={ingresos:"chartIngresosMensuales",egresos:"chartEgresosMensuales",ventas:"chartVentasMensuales",capillas:"chartServiciosMensuales",parque:"chartServiciosParqueMensuales",marketing:"chartMarketingVentaMeta"};
+  const fallbackColors=["rgb(54, 162, 235)","rgb(255, 99, 132)"];
   function chartRoot(){
     const root=el("div","jjp-cmp-chart");
-    const title=el("h4","",""),legend=el("div","jjp-cmp-chart-legend"),canvas=el("div","jjp-cmp-chart-canvas"),note=el("p","jjp-cmp-note","");
+    const title=el("h4","",""),canvas=el("div","chart-container chart-container-line"),note=el("p","jjp-cmp-note","");
     const details=el("details","jjp-cmp-chart-details"),summary=el("summary","","Consultar valores de la gráfica"),table=el("div","jjp-cmp-chart-table");
-    details.append(summary,table);root.append(title,legend,canvas,note,details);
-    return {root,title,legend,canvas,note,details,table,signature:""};
+    details.append(summary,table);root.append(title,canvas,note,details);
+    return {root,title,canvas,note,details,table,signature:"",instance:null};
+  }
+  function destroyComparisonChart(c){
+    if(c.instance){c.instance.destroy();c.instance=null;}
+    c.canvas.replaceChildren();
   }
   function clearChart(p,message){
     if(!p.chart)return;
-    const c=p.chart;c.signature="";c.root.hidden=true;c.canvas.replaceChildren();c.legend.replaceChildren();c.table.replaceChildren();set(c.note,message||"");
+    const c=p.chart;c.signature="";c.root.hidden=true;destroyComparisonChart(c);c.table.replaceChildren();set(c.note,message||"");
+  }
+  function chartValue(v,kind){
+    if(!fin(v))return "—";
+    if(kind==="money"&&typeof window.formatoMoneda==="function")return window.formatoMoneda(v);
+    if(kind==="count"&&typeof window.formatoNumero==="function")return window.formatoNumero(v);
+    return format(v,kind);
+  }
+  function sourceColor(k,s){
+    const fallback=fallbackColors[s.colorIndex%fallbackColors.length];
+    try{
+      const ref=Chart.getChart?.(originalChartIds[k]);
+      if(!ref)return fallback;
+      const ds=ref.data.datasets;
+      const index=s.reference?ds.findIndex(d=>{
+        const l=normal(d.label);
+        return !l.includes("META")&&(s.reference==="ui"?l.includes("USO INMEDIATO")||/\bUI\b/.test(l):l.includes("PREVISION"));
+      }):s.colorIndex;
+      const color=index>=0?ref.getDatasetMeta(index)?.controller?.getStyle(0)?.borderColor||ds[index]?.borderColor:null;
+      return typeof color==="string"?color:fallback;
+    }catch(e){return fallback;}
   }
   function renderComparisonChart(p,range,a,b,kind){
     if(!p.chart)return;
     const c=p.chart,metric=p.metric.value,metricLabel=specs[p.k].metrics.find(x=>x[0]===metric)?.[1]||metric;
-    const model=comparisonSeries(p.k,metric,p.mode.value,range,today(),(k,m,period)=>period===range.a?a:period===range.b?b:evaluate(k,m,period));
+    const model=comparisonChartModel(p.k,metric,p.mode.value,range,today(),(k,m,period)=>m===metric&&period===range.a?a:m===metric&&period===range.b?b:evaluate(k,m,period));
     if(!model){clearChart(p);return;}
     c.root.hidden=false;
-    const signature=JSON.stringify([metricLabel,kind,model]);
+    const chartTitle=model.split?(p.k==="ventas"?"Ventas comerciales · Uso Inmediato y Previsión":"Servicios Capillas · Uso Inmediato y Previsión"):metricLabel;
+    const modeLabel=p.mode.value==="annual"?"anual":p.mode.value==="monthly"?"mensual":"diario";
+    const colors=model.series.map(s=>sourceColor(p.k,s));
+    // Use distinct modality colors even if a single-series original chart is returned.
+    if(!model.split&&colors[0]===colors[1])colors[1]=fallbackColors[1]===colors[0]?fallbackColors[0]:fallbackColors[1];
+    const signature=JSON.stringify([chartTitle,kind,model,colors]);
     if(c.signature===signature)return;
     c.signature=signature;
-    const modeLabel=p.mode.value==="annual"?"anual":p.mode.value==="monthly"?"mensual":"diario";
-    set(c.title,metricLabel+" · comparativo "+modeLabel);
-    c.legend.replaceChildren(...[model.periodA,model.periodB].map((period,i)=>{
-      const key=el("span","jjp-cmp-chart-key"),swatch=el("span","jjp-cmp-chart-swatch"+(i?" jjp-cmp-chart-b":""));
-      swatch.style.borderColor=chartColors[i];key.append(swatch,el("span","",(i?"B · ":"A · ")+period));return key;
-    }));
-    const points=[...model.a,...model.b],known=points.map(x=>x.value).filter(fin),isLine=model.type==="line";
-    const gaps=points.some(x=>x.value===null&&!x.outside),provisional=points.some(x=>x.provisional&&fin(x.value));
-    set(c.note,[model.note,gaps?"Los huecos representan datos no disponibles y no se unen.":"",provisional?"Marcador sin relleno o barra tramada: dato provisional o última versión validada.":"",kind==="ratio"&&p.mode.value==="annual"?"Cada punto es el ROI del mes; el ROI anual de la tarjeta se calcula sobre los importes acumulados.":""].filter(Boolean).join(" "));
+    set(c.title,chartTitle+" · comparativo "+modeLabel);
+    const points=model.series.flatMap(s=>s.points),known=points.filter(x=>fin(x.value));
+    const gaps=points.some(x=>x.value===null&&!x.outside),provisional=known.some(x=>x.provisional);
+    set(c.note,[model.note,gaps?"Los huecos representan datos no disponibles y no se unen.":"",provisional?"Marcador sin relleno: dato provisional o última versión validada.":"",kind==="ratio"&&p.mode.value==="annual"?"Cada punto es el ROI del mes; el ROI anual de la tarjeta se calcula sobre los importes acumulados.":""].filter(Boolean).join(" "));
     const tb=el("table"),thead=el("thead"),hr=el("tr");
-    for(const h of ["Periodo / eje","A","B"])hr.append(el("th","",h));
+    for(const h of ["Periodo / eje",...model.series.map(s=>s.label)])hr.append(el("th","",h));
     thead.append(hr);tb.append(thead);const tbody=el("tbody");
-    const describe=x=>!x||!fin(x.value)?"— · "+(x?.reason||"Información no disponible"):format(x.value,kind)+(x.provisional?" · provisional":"");
-    const count=isLine?model.labels.length:1;
-    for(let i=0;i<count;i++){
-      const tr=el("tr"),pa=model.a[i],pb=model.b[i];
-      tr.append(el("th","",isLine?model.labels[i]:"Selección"),el("td","",(pa?.label||"")+" · "+describe(pa)),el("td","",(pb?.label||"")+" · "+describe(pb)));tbody.append(tr);
-    }
+    const describe=x=>!x||!fin(x.value)?"— · "+(x?.outside?"No aplica":x?.reason||"Información no disponible"):chartValue(x.value,kind)+(x.provisional?" · provisional":"");
+    model.labels.forEach((label,i)=>{
+      const tr=el("tr");tr.append(el("th","",label));
+      for(const s of model.series){const x=s.points[i];tr.append(el("td","",(x?.label&&!x.outside?x.label+" · ":"")+describe(x)));}
+      tbody.append(tr);
+    });
     tb.append(tbody);c.table.replaceChildren(tb);
+    destroyComparisonChart(c);
     if(!known.length){
       c.canvas.replaceChildren(el("p","jjp-cmp-chart-empty","Información no disponible para graficar los periodos seleccionados."));
       return;
     }
-    const width=760,height=250,left=88,right=24,top=20,bottom=38,pw=width-left-right,ph=height-top-bottom;
-    let low=Math.min(0,...known),high=Math.max(0,...known);
-    if(low===high)high=low+1;
-    if(kind==="count"&&high-low<4)high=low+4;
-    const y=v=>top+(high-v)/(high-low)*ph;
-    const x=i=>left+(count===1?pw/2:i*pw/(count-1));
-    const svg=svgNode("svg",{viewBox:"0 0 "+width+" "+height,role:"img","aria-label":metricLabel+"; "+model.periodA+" contra "+model.periodB+". Consulte la tabla para valores exactos."});
-    const patternId="jjp-cmp-pattern-"+p.k;
-    const defs=svgNode("defs"),pat=svgNode("pattern",{id:patternId,patternUnits:"userSpaceOnUse",width:7,height:7,patternTransform:"rotate(45)"});
-    pat.append(svgNode("path",{d:"M0 0 V7",stroke:"#fff","stroke-width":2,"stroke-opacity":.75}));defs.append(pat);svg.append(defs);
-    for(let i=0;i<=4;i++){
-      const v=low+(high-low)*i/4,yy=y(v);
-      svg.append(svgNode("line",{x1:left,y1:yy,x2:width-right,y2:yy,stroke:"#e2e8f0","stroke-width":1}),
-        svgNode("text",{x:left-8,y:yy+4,"text-anchor":"end",class:"jjp-cmp-chart-tick"},chartAxis(v,kind)));
+    if(typeof Chart==="undefined"){
+      c.signature="";
+      c.canvas.replaceChildren(el("p","jjp-cmp-chart-empty","Cargando componente de gráficas del Dashboard…"));
+      return;
     }
-    if(low<0&&high>0)svg.append(svgNode("line",{x1:left,y1:y(0),x2:width-right,y2:y(0),stroke:"#94a3b8","stroke-width":1.2}));
-    const tip=(point,period)=>period+" · "+point.label+": "+describe(point)+(point.reason?" · "+point.reason:"");
-    if(isLine){
-      [model.a,model.b].forEach((series,idx)=>{
-        const color=chartColors[idx],period=idx?"B":"A";
-        for(const run of lineSegments(series)){
-          if(run.length>1)svg.append(svgNode("polyline",{points:run.map(i=>x(i)+","+y(series[i].value)).join(" "),fill:"none",stroke:color,"stroke-width":2.5,"stroke-linejoin":"round","stroke-linecap":"round",...(idx?{"stroke-dasharray":"7 4"}:{})}));
+    const canvas=el("canvas");canvas.id="chartComparativa-"+p.k;canvas.setAttribute("role","img");canvas.setAttribute("aria-label",chartTitle+". Valores exactos en la tabla.");
+    c.canvas.append(canvas);
+    try{
+      c.instance=new Chart(canvas,{
+        type:model.type,
+        data:{labels:model.labels,datasets:model.series.map((s,i)=>({
+          label:s.label,data:s.points.map(x=>x.value),tension:0.3,fill:false,borderWidth:3,
+          pointRadius:4,pointHoverRadius:6,spanGaps:false,borderDash:s.dashed?[6,6]:[],
+          borderColor:colors[i],backgroundColor:colors[i],
+          pointBackgroundColor:s.points.map(x=>x.provisional?"#fff":colors[i]),
+          pointBorderColor:colors[i],pointBorderWidth:2,
+          ...(model.type==="bar"?{borderWidth:1,borderRadius:4}:{}),
+          // Metadata is kept outside financial data; tooltip can mark a partial point.
+          comparisonPoints:s.points
+        }))},
+        options:{
+          responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+          plugins:{legend:{display:true,position:"bottom"},tooltip:{callbacks:{label:context=>{
+            const point=context.dataset.comparisonPoints?.[context.dataIndex];
+            return context.dataset.label+": "+chartValue(context.parsed.y,kind)+(point?.provisional?" (provisional)":"");
+          }}}},
+          scales:{y:{beginAtZero:true,ticks:{...(kind==="count"?{precision:0}:{}),callback:value=>chartValue(value,kind)}}}
         }
-        series.forEach((point,i)=>{
-          if(!fin(point.value))return;
-          const marker=svgNode("circle",{cx:x(i),cy:y(point.value),r:point.provisional?4.5:3.1,fill:point.provisional?"#fff":color,stroke:color,"stroke-width":1.6});
-          marker.append(svgNode("title",{},tip(point,period)));svg.append(marker);
-        });
       });
-      model.labels.forEach((l,i)=>{
-        if(count>14&&i!==0&&i!==count-1&&(i+1)%5!==0)return;
-        svg.append(svgNode("text",{x:x(i),y:height-13,"text-anchor":"middle",class:"jjp-cmp-chart-tick"},l));
-      });
-    }else{
-      [model.a[0],model.b[0]].forEach((point,i)=>{
-        const center=left+pw*(i?0.72:0.28),bw=Math.min(94,pw*.2),zero=y(0),color=chartColors[i],period=i?"B":"A";
-        if(fin(point.value)){
-          const yy=y(point.value),bar=svgNode("rect",{x:center-bw/2,y:Math.min(yy,zero),width:bw,height:Math.max(1,Math.abs(zero-yy)),fill:color,rx:3});
-          bar.append(svgNode("title",{},tip(point,period)));svg.append(bar);
-          if(point.provisional&&point.value!==0)svg.append(svgNode("rect",{x:center-bw/2,y:Math.min(yy,zero),width:bw,height:Math.max(1,Math.abs(zero-yy)),fill:"url(#"+patternId+")","pointer-events":"none",rx:3}));
-          if(point.provisional&&point.value===0)svg.append(svgNode("circle",{cx:center,cy:zero,r:4,fill:"#fff",stroke:color,"stroke-width":2}));
-          svg.append(svgNode("text",{x:center,y:point.value<0?Math.min(height-bottom+15,yy+15):Math.max(13,yy-6),"text-anchor":"middle",class:"jjp-cmp-chart-tick"},format(point.value,kind)));
-        }else svg.append(svgNode("text",{x:center,y:Math.max(14,zero-7),"text-anchor":"middle",class:"jjp-cmp-chart-tick"},"—"));
-        svg.append(svgNode("text",{x:center,y:height-13,"text-anchor":"middle",class:"jjp-cmp-chart-tick"},"Periodo "+period));
-      });
+    }catch(e){
+      c.signature="";destroyComparisonChart(c);
+      c.canvas.replaceChildren(el("p","jjp-cmp-chart-empty","No se pudo cargar la gráfica. Consulta los valores de la tabla."));
+      console.warn("Comparativa Chart.js",e);
     }
-    c.canvas.replaceChildren(svg);
   }
   function select(options){
     const n=el("select");

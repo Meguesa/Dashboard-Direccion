@@ -3,6 +3,8 @@ on:
   push:
     branches: [qa/comparativas-graficas-20261214]
     paths:
+      - 'ops/comparativas-produccion/comparativas.js'
+      - 'ops/comparativas-produccion/test-comparativas.cjs'
       - 'ops/comparativas-produccion/construir-qa.py'
       - 'ops/comparativas-produccion/publicar-qa.sh'
       - '.github/workflows/publicar-graficas-comparativas-qa.yml'
