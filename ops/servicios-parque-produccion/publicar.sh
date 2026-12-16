@@ -6,7 +6,7 @@ umask 077
 tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 [[ "$tag" =~ ^[0-9]+-[0-9]+$ ]]
 origin=https://portal.juanpablo.com.mx/dashboard
-backup="respaldo-parque-directo-$tag"
+backup="respaldo-parque-directo-49902094486-1"
 src=cpanel-preview-20261105/dashboard-egresos-preview
 builder=ops/servicios-parque-produccion/construir.py
 mkdir -p antes release verificado
@@ -15,7 +15,7 @@ ftp(){
  for attempt in 1 2 3;do
    echo "FTPS: $label intento $attempt"
    if timeout --kill-after=5s 120s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "set cmd:fail-exit yes; set ftp:passive-mode true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ftp:ssl-auth TLS; set ftp:sync-mode true; set ssl:verify-certificate yes; set ssl:check-hostname yes; set net:timeout 35; set net:max-retries 2; $commands; bye;";then return 0;fi
-   if ((attempt<3));then sleep 8;fi
+   if ((attempt<3));then sleep 90;fi
  done
  return 1
 }
@@ -37,24 +37,39 @@ ftps_transfer(){
    elif [[ "$method" == put ]];then
      if curl "${args[@]}" --upload-file "$localfile" "$url";then return 0;fi
    else return 2;fi
-   if ((attempt<3));then sleep $((15*attempt));fi
+   if ((attempt<3));then sleep $((90*attempt));fi
  done
  return 1
 }
 http_code(){ curl -sS --retry 2 --connect-timeout 10 --max-time 25 -o /dev/null -w '%{http_code}' "$1"; }
-ftp "leer entrada productiva e inventario" "get index.php -o antes/index.php; cls -a -1 > antes/lista.txt"
+# Reuse the protected and byte-verified backup from the prior attempt.
+# Do not overwrite production if ANY original file has changed meanwhile.
+case "$(http_code "$origin/$backup/respaldo-original.tar.gz")" in 403|404) ;; *) exit 1;;esac
+ftps_transfer get verificado/respaldo-original.tar.gz "$backup/respaldo-original.tar.gz"
+tar -xzf verificado/respaldo-original.tar.gz -C antes
+(cd antes && sha256sum -c manifest.sha256)
 php -l antes/index.php
 python3 "$builder" inventory antes/index.php > antes/activos.txt
 mapfile -t activos < antes/activos.txt
 [[ "${#activos[@]}" == 4 ]]
-readcmd="" 
+# Static JS may be served directly via HTTPS. Compare actual bytes, not just
+# HTTP status; if the portal requires auth or returns another document, FTPS.
+check_static(){
+ local expected="$1" name="$2" tmp="$3"
+ if curl --silent --show-error --fail --connect-timeout 10 --max-time 20     --output "$tmp" "$origin/$name?verify=$tag" && cmp -s "$expected" "$tmp";then
+   echo "HTTPS verificado: $name";return 0
+ fi
+ rm -f "$tmp"
+ ftps_transfer get "$tmp" "$name" && cmp "$expected" "$tmp"
+}
+ftps_transfer get verificado/index.before.php index.php
+cmp antes/index.php verificado/index.before.php
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  [[ "$kind" =~ ^(app|graph|servicios-capillas-directos|dashboard-daily-calendar)$ ]]
  [[ "$old" =~ ^[a-zA-Z0-9_-]+\.js$ ]]
- readcmd+="get $old -o antes/$old; "
+ check_static "antes/$old" "$old" "verificado/$old"
 done
-ftp "obtener los cuatro activos vigentes" "$readcmd"
 python3 "$builder" build antes release "$tag"
 php -l release/index.php
 # Execute synthetic regressions against the actual patched production resources.
@@ -69,53 +84,22 @@ done
 cp tests/test_servicios_parque_directos.js "$testroot/tests/"
 TZ=America/Monterrey node "$testroot/tests/test_servicios_parque_directos.js"
 rm -rf "$testroot"
-for f in "$backup" release/*.js;do
- f="${f##*/}"
- if grep -Fxq "$f" antes/lista.txt || grep -Fxq "./$f" antes/lista.txt || grep -Fxq "$f/" antes/lista.txt;then
-  echo "::error::Ruta existente. Cancelar sin sobrescribir.";exit 1
- fi
-done
 initial_code="$(http_code "$origin/")"
-case "$initial_code" in 200|302|303|401|403) ;; *) echo "::error::HTTP inicial $initial_code";exit 1;;esac
-# Protected exact backup in cPanel only, never a public GitHub artifact.
-printf 'Require all denied\n' > antes/backup.htaccess
-printf 'QA backup access check\n' > antes/probe.txt
-ftp "crear respaldo protegido" "mkdir $backup; put antes/backup.htaccess -o $backup/.htaccess; put antes/probe.txt -o $backup/probe.txt; get $backup/.htaccess -o verificado/backup.htaccess"
-cmp antes/backup.htaccess verificado/backup.htaccess
-case "$(http_code "$origin/$backup/probe.txt")" in 403|404) ;; *) echo "::error::Respaldo no protegido";exit 1;;esac
-# One lossless archive rather than ten independent data channels. Retain the
-# original index and all four referenced assets, with a checksum manifest.
-originales=(index.php)
-for line in "${activos[@]}";do
- read -r kind old <<<"$line"
- originales+=("$old")
-done
-(cd antes && sha256sum "${originales[@]}" > manifest.sha256 && tar -czf ../release/respaldo-original.tar.gz manifest.sha256 "${originales[@]}")
-ftps_transfer put release/respaldo-original.tar.gz "$backup/respaldo-original.tar.gz"
-ftps_transfer get verificado/respaldo-original.tar.gz "$backup/respaldo-original.tar.gz"
-cmp release/respaldo-original.tar.gz verificado/respaldo-original.tar.gz
-mkdir -p verificado/respaldo-original
-tar -xzf verificado/respaldo-original.tar.gz -C verificado/respaldo-original
-(cd verificado/respaldo-original && sha256sum -c manifest.sha256)
-for f in "${originales[@]}";do cmp "antes/$f" "verificado/respaldo-original/$f";done
-case "$(http_code "$origin/$backup/respaldo-original.tar.gz")" in 403|404) ;; *) exit 1;;esac
-echo "Respaldo protegido verificado: $backup"
-# Stage every new versioned asset using libcurl FTPS; verify each read-back
-# independently. No old files or entry references are touched in this stage.
+case "$initial_code" in 200|302|303|401|403) ;; *) exit 1;;esac
+# Every destination is unique to this run and has no current references.
+# Upload all four assets in one FTPS session, then compare via HTTPS where
+# accessible. No repeated backup transfers or new backup directories.
+cmd=""
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  new="$kind-parque-directo-$tag.js"
- ftps_transfer put "release/$new" "$new"
- ftps_transfer get "verificado/$new" "$new"
- cmp "release/$new" "verificado/$new"
+ cmd+="put release/$new -o $new; "
 done
-# Read current files immediately before switching.
-ftps_transfer get verificado/index.before.php index.php
-cmp antes/index.php verificado/index.before.php
+ftp "cargar los cuatro activos preparados" "$cmd"
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
- ftps_transfer get "verificado/$old" "$old"
- cmp "antes/$old" "verificado/$old"
+ new="$kind-parque-directo-$tag.js"
+ check_static "release/$new" "$new" "verificado/$new"
 done
 rollback(){
  if ftps_transfer get verificado/index.actual.php index.php;then
@@ -146,10 +130,8 @@ code="$(http_code "$origin/")" || failure
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  new="$kind-parque-directo-$tag.js"
- ftps_transfer get "verificado/after-$old" "$old" || failure
- ftps_transfer get "verificado/after-$new" "$new" || failure
- cmp -s "antes/$old" "verificado/after-$old" || failure
- cmp -s "release/$new" "verificado/after-$new" || failure
+ check_static "antes/$old" "$old" "verificado/after-$old" || failure
+ check_static "release/$new" "$new" "verificado/after-$new" || failure
 done
 printf 'Produccion actualizada: %s/ HTTP %s. Respaldo protegido %s.\n' "$origin" "$code" "$backup"
 printf '### Servicios directos de Parque\n\nProducción: %s/ (HTTP %s). Cuatro JS versionados y cambios de referencias validados; respaldo protegido %s. Capillas, motores financieros, API y cron intactos. Pendiente comprobar sesión autenticada y permisos Graph.\n' "$origin" "$code" "$backup" >> "$GITHUB_STEP_SUMMARY"

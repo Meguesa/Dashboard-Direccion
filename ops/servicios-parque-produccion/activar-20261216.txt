@@ -1,1 +1,1 @@
-2026-12-16: publicar Parque directo; respaldo protegido en archivo comprimido, verificado por SHA256 antes de publicar.
+2026-12-16: continuar publicación existente reutilizando respaldo verificado 49902094486-1.
