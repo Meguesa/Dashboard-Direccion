@@ -321,7 +321,10 @@ async function cargarDatosSharePoint(opciones = {}) {
     const marketingMedios = await obtenerMarketingMediosSharePoint();
     const marketingRedes = await obtenerMarketingRedesSharePoint();
     const servicios = await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : []);
-    const agendaCapillasOperaciones = await obtenerAgendaCapillasOperacionesSeguro();
+    const [agendaCapillasOperaciones, eventosParque] = await Promise.all([
+      obtenerAgendaCapillasOperacionesSeguro(),
+      obtenerEventosParqueOperacionesSeguro()
+    ]);
     const mesesMetaRecientes = usarFiltroMeses ? mesesRecargados : obtenerMesesRecargaReciente();
     const metasCobranza = await obtenerMetasCobranzaExcel(mesesMetaRecientes);
     const metasVentas = await obtenerMetasVentasSharePoint(usarFiltroMeses ? mesesRecargados : []);
@@ -340,6 +343,8 @@ async function cargarDatosSharePoint(opciones = {}) {
       agendaCapillasError: agendaCapillasOperaciones.error,
       serviciosCapillasMensuales: agendaCapillasOperaciones.serviciosMensuales,
       serviciosCapillasMensualesError: agendaCapillasOperaciones.error,
+      serviciosParqueMensuales: eventosParque.servicios,
+      serviciosParqueMensualesError: eventosParque.error,
       marketing,
       marketingMedios,
       marketingRedes,
@@ -1540,10 +1545,17 @@ async function obtenerEventosParqueOperacionesSeguro() {
     for await (const item of leerEventosOperaciones("cd8cd331-1cef-4b42-b49a-10eaa3795351")) {
       items.push(item);
     }
-    return { items, error: "" };
+    const api = window.JJPCapillasDirecto;
+    if (!api?.transformarParque) throw new Error("Transformador Parque no disponible");
+    if (items.some(item => !item.id || !item.fields ||
+      !("FechaHoraInicio" in item.fields || "Created" in item.fields))) {
+      throw new Error("Campos de Eventos Parque incompletos");
+    }
+    const ahora = new Date();
+    return { servicios: items.map(item => api.transformarParque(item, ahora)).filter(Boolean), error: "" };
   } catch (error) {
     console.warn("No se pudo consultar Eventos Parque", error);
-    return { items: [], error: "No se pudo consultar Eventos Parque." };
+    return { servicios: [], error: "No se pudo consultar Eventos Parque." };
   }
 }
 
