@@ -185,6 +185,7 @@ function obtenerFirmaCacheDashboard() {
   });
   return JSON.stringify([
     state.datos.serviciosCapillasDirectosActualizados || "",
+    state.datos.serviciosParqueDirectosActualizados || "",
     state.anioSeleccionado, state.mesSeleccionado,
     state.mesInicioSeleccionado, state.mesFinSeleccionado,
     ...referencias
@@ -824,6 +825,7 @@ async function actualizarDatosDashboard(opciones = {}) {
     state.datos.marketingRedes =
       datosSharePoint.marketingRedes || [];
 
+    const parqueAnterior = (state.datos.servicios || []).filter(x => x.fuente === "Eventos Parque");
     state.datos.servicios = reemplazarRegistrosPorMes(
       state.datos.servicios,
       datosSharePoint.servicios || [],
@@ -851,6 +853,19 @@ async function actualizarDatosDashboard(opciones = {}) {
       state.datos.serviciosCapillasDirectosVerificados = false;
       state.datos.serviciosCapillasError =
         datosSharePoint.serviciosCapillasMensualesError || "No se pudo cargar la base directa de Capillas.";
+    }
+
+    const apiParque = window.JJPCapillasDirecto;
+    const parqueVerificado = Boolean(apiParque?.fusionarParque &&
+      Array.isArray(datosSharePoint.serviciosParqueMensuales) &&
+      !datosSharePoint.serviciosParqueMensualesError);
+    state.datos.serviciosParqueDirectosVerificados = parqueVerificado;
+    state.datos.serviciosParqueError = parqueVerificado ? "" :
+      (datosSharePoint.serviciosParqueMensualesError || "No se pudo validar Eventos Parque.");
+    if (apiParque?.fusionarParque) {
+      state.datos.servicios = apiParque.fusionarParque(state.datos.servicios,
+        parqueVerificado ? datosSharePoint.serviciosParqueMensuales : parqueAnterior);
+      if (parqueVerificado) state.datos.serviciosParqueDirectosActualizados = new Date().toISOString();
     }
 
     // Conservar las carátulas históricas ya validadas. Una actualización
@@ -1001,6 +1016,7 @@ async function guardarDatosEnCache() {
       serviciosCapillasDirectosVerificados: state.datos.serviciosCapillasDirectosVerificados || false,
       serviciosCapillasDirectosActualizados: state.datos.serviciosCapillasDirectosActualizados || "",
       serviciosCapillasError: state.datos.serviciosCapillasError || "",
+      serviciosParqueDirectosActualizados: state.datos.serviciosParqueDirectosActualizados || "",
       marketing: state.datos.marketing || [],
       marketingMedios: state.datos.marketingMedios || [],
       marketingRedes: state.datos.marketingRedes || [],
@@ -1061,6 +1077,14 @@ async function cargarDatosDesdeCache() {
     state.datos.egresos = await cargarEgresosExcel();
     state.datos.ventas = cache.datos.ventas || [];
     state.datos.servicios = cache.datos.servicios || [];
+    const apiParque = window.JJPCapillasDirecto;
+    if (apiParque?.fusionarParque) {
+      state.datos.servicios = apiParque.fusionarParque(state.datos.servicios,
+        state.datos.servicios.filter(x => x.fuente === "Eventos Parque"));
+    }
+    state.datos.serviciosParqueDirectosVerificados = false;
+    state.datos.serviciosParqueDirectosActualizados = cache.datos.serviciosParqueDirectosActualizados || "";
+    state.datos.serviciosParqueError = "Pendiente verificar Eventos Parque con SharePoint.";
     state.datos.serviciosCapillasProgramados = cache.datos.serviciosCapillasProgramados || [];
     state.datos.serviciosCapillasPendientes = cache.datos.serviciosCapillasPendientes || [];
     // Cache sirve como respaldo visual, pero no equivale a verificacion fresca.
@@ -1355,6 +1379,8 @@ function renderDashboard() {
   const capillasConfiables = !incluyeCapillasRecientes ||
     state.datos.serviciosCapillasDirectosVerificados === true;
   const totalCapillasVisible = capillasConfiables ? formatoNumero(totalCapillas) : "—";
+  const parqueConfiable = !incluyeCapillasRecientes || state.datos.serviciosParqueDirectosVerificados === true;
+  const totalParqueVisible = parqueConfiable ? formatoNumero(totalParque) : "—";
 
   
   const registrosIngresos = contarRegistrosIngresos(mes);
@@ -1436,18 +1462,18 @@ function renderDashboard() {
     formatoMoneda(ticketsPromedioVentas.servicios.ticketPromedio)
   );
   
-  setText("pageServiciosTotal", capillasConfiables ? formatoNumero(totalServicios) : "—");
+  setText("pageServiciosTotal", capillasConfiables && parqueConfiable ? formatoNumero(totalServicios) : "—");
   setText("pageServiciosCapillasTotal", totalCapillasVisible);
   setText("pageServiciosCapillasUsoInmediato", capillasConfiables ? formatoNumero(totalCapillasUsoInmediato) : "—");
   setText("pageServiciosCapillasPrevision", capillasConfiables ? formatoNumero(totalCapillasPrevision) : "—");
-  setText("pageServiciosParqueTotal", formatoNumero(totalParque));
+  setText("pageServiciosParqueTotal", totalParqueVisible);
 
   
   aplicarClaseFlujo("kpiFlujo", flujoNeto);
 
   setText("capillasTotal", totalCapillasVisible);
-  setText("parqueTotal", formatoNumero(totalParque));
-  setText("serviciosTotal", capillasConfiables ? formatoNumero(totalServicios) : "—");
+  setText("parqueTotal", totalParqueVisible);
+  setText("serviciosTotal", capillasConfiables && parqueConfiable ? formatoNumero(totalServicios) : "—");
 
   setText("lastUpdate", obtenerFechaHoraActual());
 
@@ -2948,7 +2974,9 @@ function renderServiciosDelDia() {
       return;
     }
 
-    const activo = estaServicioActivo(fechaInicio, fechaFin, ahora);
+    if (esParque && item.sinFechaConfirmada) return;
+    const activo = esParque && item.fuente === "Eventos Parque" && !fechaFin
+      ? false : estaServicioActivo(fechaInicio, fechaFin, ahora);
     const programado = estaServicioProgramadoHoy(fechaInicio, ahora);
 
     if (esCapillas) {
@@ -3017,20 +3045,20 @@ function renderServiciosDelDia() {
   renderListaServiciosAgenda(
     "serviciosDiaParqueActivosBody",
     serviciosParqueActivos,
-    "Sin servicios activos de Parque actualmente."
+    state.datos.serviciosParqueDirectosVerificados ? "Sin servicios activos de Parque actualmente." : "Agenda de Parque sin verificar."
   );
 
   renderListaServiciosAgenda(
     "serviciosDiaParqueProgramadosBody",
     serviciosParqueProgramados,
-    "Sin servicios programados de Parque para hoy."
+    state.datos.serviciosParqueDirectosVerificados ? "Sin servicios programados de Parque para hoy." : "Agenda de Parque sin verificar."
   );
 
   renderServiciosEspecialesDia(cremacionesDirectas, velacionesDomicilio, ahora);
 
   setText(
     "serviciosDiaActualizado",
-    `Hora local: ${formatearFechaHoraCorta(ahora)}${state.datos.agendaCapillasError ? " · Advertencia: agenda de Operaciones sin verificar" : ""}`
+    `Hora local: ${formatearFechaHoraCorta(ahora)}${state.datos.agendaCapillasError || !state.datos.serviciosParqueDirectosVerificados ? " · Advertencia: agenda de Operaciones sin verificar" : ""}`
   );
 
 }
@@ -3627,7 +3655,9 @@ function normalizarTexto(valor) {
 function renderDetalleServiciosParque(mes, totalParque) {
   const resumenPropiedades = calcularResumenParquePropiedades();
 
-  setText("pageParqueServiciosTotal", formatoNumero(totalParque));
+  const confiable = window.JJPCapillasDirecto?.parqueVerificado(state, mes);
+  setText("pageParqueServiciosTotal", confiable ? formatoNumero(totalParque) : "—");
+  window.JJPCapillasDirecto?.mostrarEstadoParque(state, mes);
 
   setText(
     "pageParquePropiedadesConstruidas",
@@ -3732,7 +3762,8 @@ function renderGraficaServiciosParqueMensuales() {
   const labels = meses.map((mes) => mes.nombre);
 
   const valoresParque = meses.map((mes) =>
-    contarServiciosPorOrigen(mes.clave, "PARQUE")
+    window.JJPCapillasDirecto?.parqueVerificado(state, mes.clave)
+      ? contarServiciosPorOrigen(mes.clave, "PARQUE") : null
   );
 
   destruirGrafica("serviciosParqueMensuales");
@@ -8116,7 +8147,8 @@ function renderGraficaServiciosMensuales() {
     contarServiciosPorOrigen(mes.clave, "CAPILLA")
   );
   const valoresParque = meses.map((mes) =>
-    contarServiciosPorOrigen(mes.clave, "PARQUE")
+    window.JJPCapillasDirecto?.parqueVerificado(state, mes.clave)
+      ? contarServiciosPorOrigen(mes.clave, "PARQUE") : null
   );
 
   destruirGrafica("serviciosMensuales");
