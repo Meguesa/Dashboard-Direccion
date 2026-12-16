@@ -215,10 +215,30 @@ def build(inp,out,tag,files=None,base_entry=None):
             raise RuntimeError("No se actualizaron todas las referencias")
     (out/"index.php").write_bytes(index.encode("utf-8"))
     print("Parche incremental de los cuatro activos, sin modificar otras referencias.")
-if __name__=="__main__":
-    if sys.argv[1]=="inventory":
-        for name,(_,filename) in inventory(Path(sys.argv[2]).read_bytes().decode("utf-8"))[0].items():
-            print(name,filename)
-    elif sys.argv[1]=="build":
-        build(Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4])
-    else: raise SystemExit("Modo inválido")
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        raise SystemExit("Falta modo")
+    mode, *params = args
+    if mode == "inventory" and len(params) == 1:
+        for name, (_, filename) in inventory(Path(params[0]).read_bytes().decode("utf-8"))[0].items():
+            print(name, filename)
+    elif mode == "build" and len(params) == 3:
+        build(Path(params[0]), Path(params[1]), params[2])
+    elif mode == "activos-reales" and len(params) == 1:
+        for name, filename in activos_reales(Path(params[0]).read_text()).items():
+            print(name, filename)
+    elif mode == "build-real" and len(params) == 5:
+        inp, out, tag, listing, original = params
+        build(Path(inp), Path(out), tag,
+              activos_reales(Path(listing).read_text()),
+              Path(original).read_bytes().decode("utf-8"))
+    elif mode == "verificar-entrada" and len(params) == 2:
+        verified_entry(Path(params[0]).read_bytes().decode("utf-8"),
+                       Path(params[1]).read_bytes().decode("utf-8"))
+        print("Entrada vigente coincide con la version respaldada o la entrega previa.")
+    else:
+        raise SystemExit("Modo o argumentos invalidos: " + mode)
+
+if __name__ == "__main__":
+    main()
