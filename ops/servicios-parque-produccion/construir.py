@@ -16,12 +16,13 @@ def inventory(index):
         # Production can declare the filename in a PHP variable used by a
         # script tag rather than a literal HTML src. Match only known asset
         # basenames; preserve all surrounding PHP, URLs and query expressions.
-        pattern = re.compile(r'(?<![A-Za-z0-9_.-])(?P<file>' + re.escape(name) + r'(?:-[a-zA-Z0-9_-]+)?\.js)(?![A-Za-z0-9_.-])')
+        stem = ("(?:dashboard-)?" + re.escape(name)) if name in ("app","graph") else re.escape(name)
+        pattern = re.compile(r'(?<![A-Za-z0-9_.-])(?P<file>' + stem + r'(?:-[a-zA-Z0-9_-]+)?\.js)(?![A-Za-z0-9_.-])')
         matches = list(pattern.finditer(index))
         unique = {m.group("file") for m in matches}
         if len(unique) != 1:
-            safe = sorted(set(re.findall(r'(?<![A-Za-z0-9_.-])(?:app|graph|servicios-capillas-directos|dashboard-daily-calendar)[a-zA-Z0-9_.-]*\.js',index)))
-            print("Referencias candidatas (solo nombres de archivo):", ", ".join(safe),flush=True)
+            safe = sorted(set(re.findall(r'(?<![A-Za-z0-9_.-])[a-zA-Z0-9_-]+\.js(?![A-Za-z0-9_.-])',index)))
+            print("Referencias candidatas (solo nombres de archivo):", ", ".join(safe),file=sys.stderr,flush=True)
             raise RuntimeError(f"Referencia {name}: se requiere exactamente un nombre distinto; se encontraron {len(unique)}")
         found[name] = (pattern, matches[0])
     return found

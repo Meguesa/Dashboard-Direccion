@@ -1,1 +1,1 @@
-Publicación autorizada 2026-12-16. Reintento 2: reconocer referencias PHP de activos vigentes sin alterar otros módulos.
+Publicación autorizada 2026-12-16. Reintento 3: reconocimiento de nombres de activos de Dashboard y diagnóstico sin contenido privado.
