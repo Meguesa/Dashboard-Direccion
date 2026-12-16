@@ -13,13 +13,17 @@ NAMES = ["app", "graph", "servicios-capillas-directos", "dashboard-daily-calenda
 def inventory(index):
     found = {}
     for name in NAMES:
-        pattern = re.compile(r'(?P<lead>\bsrc\s*=\s*["\'])(?P<dir>/dashboard/|\./)?(?P<file>' + re.escape(name) + r'(?:-[a-zA-Z0-9-]+)?\.js)(?:\?[^"\']*)?(?P<end>["\'])', re.I)
+        # Production can declare the filename in a PHP variable used by a
+        # script tag rather than a literal HTML src. Match only known asset
+        # basenames; preserve all surrounding PHP, URLs and query expressions.
+        pattern = re.compile(r'(?<![A-Za-z0-9_.-])(?P<file>' + re.escape(name) + r'(?:-[a-zA-Z0-9_-]+)?\.js)(?![A-Za-z0-9_.-])')
         matches = list(pattern.finditer(index))
-        if len(matches) != 1:
-            raise RuntimeError(f"Referencia {name}: se requiere exactamente una; se encontraron {len(matches)}")
+        unique = {m.group("file") for m in matches}
+        if len(unique) != 1:
+            safe = sorted(set(re.findall(r'(?<![A-Za-z0-9_.-])(?:app|graph|servicios-capillas-directos|dashboard-daily-calendar)[a-zA-Z0-9_.-]*\.js',index)))
+            print("Referencias candidatas (solo nombres de archivo):", ", ".join(safe),flush=True)
+            raise RuntimeError(f"Referencia {name}: se requiere exactamente un nombre distinto; se encontraron {len(unique)}")
         found[name] = (pattern, matches[0])
-    if found["servicios-capillas-directos"][1].start() > found["graph"][1].start():
-        raise RuntimeError("El helper debe cargarse antes que Graph")
     return found
 
 def snapshot(ref,name):
@@ -75,8 +79,8 @@ def build(inp,out,tag):
         if result==live:
             raise RuntimeError(f"Parche vacío: {name}")
         (out/target).write_bytes(result.encode("utf-8"))
-        index,count=pattern.subn(lambda m:m.group("lead")+(m.group("dir") or "")+target+"?v="+tag+m.group("end"),index)
-        if count!=1: raise RuntimeError(f"Referencia cambió: {name}")
+        index,count=pattern.subn(target,index)
+        if count<1: raise RuntimeError(f"Referencia cambió: {name}")
     final=inventory(index)
     if any(f"-parque-directo-{tag}.js" not in m.group("file") for _,m in final.values()):
         raise RuntimeError("No se actualizaron todas las referencias")

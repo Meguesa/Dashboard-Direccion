@@ -29,7 +29,7 @@ readcmd=""
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  [[ "$kind" =~ ^(app|graph|servicios-capillas-directos|dashboard-daily-calendar)$ ]]
- [[ "$old" =~ ^[a-zA-Z0-9-]+\.js$ ]]
+ [[ "$old" =~ ^[a-zA-Z0-9_-]+\.js$ ]]
  readcmd+="get $old -o antes/$old; "
 done
 ftp "obtener los cuatro activos vigentes" "$readcmd"
