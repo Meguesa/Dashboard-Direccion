@@ -1,0 +1,45 @@
+name: Publicar servicios Parque directos en produccion
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/servicios-parque-produccion/activar-20261216.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar fuentes revisadas
+        env:
+          TZ: America/Monterrey
+        run: |
+          set -euo pipefail
+          node tests/test_servicios_parque_directos.js
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_agenda_capillas.js
+          node tests/test_agenda_especiales.js
+          python3 -m py_compile ops/servicios-parque-produccion/construir.py
+          bash -n ops/servicios-parque-produccion/publicar.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Respaldar, preparar y publicar activos actuales
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/servicios-parque-produccion/publicar.sh
