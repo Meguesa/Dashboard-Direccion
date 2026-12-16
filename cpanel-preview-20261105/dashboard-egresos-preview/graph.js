@@ -321,7 +321,10 @@ async function cargarDatosSharePoint(opciones = {}) {
     const marketingMedios = await obtenerMarketingMediosSharePoint();
     const marketingRedes = await obtenerMarketingRedesSharePoint();
     const servicios = await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : []);
-    const agendaCapillasOperaciones = await obtenerAgendaCapillasOperacionesSeguro();
+    const [agendaCapillasOperaciones, eventosParque] = await Promise.all([
+      obtenerAgendaCapillasOperacionesSeguro(),
+      obtenerEventosParqueOperacionesSeguro()
+    ]);
     const mesesMetaRecientes = usarFiltroMeses ? mesesRecargados : obtenerMesesRecargaReciente();
     const metasCobranza = await obtenerMetasCobranzaExcel(mesesMetaRecientes);
     const metasVentas = await obtenerMetasVentasSharePoint(usarFiltroMeses ? mesesRecargados : []);
@@ -340,6 +343,8 @@ async function cargarDatosSharePoint(opciones = {}) {
       agendaCapillasError: agendaCapillasOperaciones.error,
       serviciosCapillasMensuales: agendaCapillasOperaciones.serviciosMensuales,
       serviciosCapillasMensualesError: agendaCapillasOperaciones.error,
+      serviciosParqueMensuales: eventosParque.servicios,
+      serviciosParqueMensualesError: eventosParque.error,
       marketing,
       marketingMedios,
       marketingRedes,
@@ -1519,6 +1524,41 @@ function crearClaveMesMarketing(
  * Solo se utiliza para el timeline y las tarjetas de servicios del dia:
  * no cambia los indicadores ni la conciliacion historica.
  */
+// Shared read-only Operations list traversal; failures must propagate.
+async function* leerEventosOperaciones(listId) {
+  const site = "meguesajdjp.sharepoint.com,b4461294-66e3-4352-9b75-d3fc01444f93,5263e770-720b-46e6-bf61-1f15d57dae99";
+  let endpoint = "/sites/" + site + "/lists/" + listId + "/items?$expand=fields&$top=100";
+  const seen = new Set();
+  while (endpoint) {
+    if (seen.has(endpoint) || seen.size >= 100) throw new Error("Paginacion Operaciones invalida");
+    seen.add(endpoint);
+    const page = await graphGet(endpoint);
+    if (!Array.isArray(page.value)) throw new Error("Respuesta Operaciones invalida");
+    yield* page.value;
+    endpoint = page["@odata.nextLink"] || null;
+  }
+}
+
+async function obtenerEventosParqueOperacionesSeguro() {
+  try {
+    const items = [];
+    for await (const item of leerEventosOperaciones("cd8cd331-1cef-4b42-b49a-10eaa3795351")) {
+      items.push(item);
+    }
+    const api = window.JJPCapillasDirecto;
+    if (!api?.transformarParque) throw new Error("Transformador Parque no disponible");
+    if (items.some(item => !item.id || !item.fields ||
+      !("FechaHoraInicio" in item.fields || "Created" in item.fields))) {
+      throw new Error("Campos de Eventos Parque incompletos");
+    }
+    const ahora = new Date();
+    return { servicios: items.map(item => api.transformarParque(item, ahora)).filter(Boolean), error: "" };
+  } catch (error) {
+    console.warn("No se pudo consultar Eventos Parque", error);
+    return { servicios: [], error: "No se pudo consultar Eventos Parque." };
+  }
+}
+
 async function obtenerAgendaCapillasOperacionesSeguro() {
   const sitioOperaciones = "meguesajdjp.sharepoint.com,b4461294-66e3-4352-9b75-d3fc01444f93,5263e770-720b-46e6-bf61-1f15d57dae99";
   const listaEventosCapillas = "a46107c3-96b4-49c4-bba5-d8b26a845c65";
