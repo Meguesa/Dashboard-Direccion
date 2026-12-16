@@ -132,7 +132,7 @@
         month: "2-digit",
         year: "numeric"
       }).format(ahora);
-      subtitulo.textContent = `${fecha} · ${servicios.length} servicio${servicios.length === 1 ? "" : "s"} entre 7:00 AM y 10:00 PM.`;
+      subtitulo.textContent = `${fecha} · ${servicios.length} servicio${servicios.length === 1 ? "" : "s"} entre 7:00 AM y 10:00 PM.${window.state?.datos?.serviciosParqueDirectosVerificados === true ? "" : " · Parque sin verificar"}`;
     }
   }
 
@@ -292,6 +292,7 @@
   function normalizarServicio(item, inicioDia, finDia, ahora) {
     const origen = normalizarTexto(campo(item, ["tipoOrigen", "Tipo_Origen", "TipoOrigen"]));
     if (origen !== "CAPILLAS" && origen !== "PARQUE") return null;
+    if (origen === "PARQUE" && item.sinFechaConfirmada) return null;
 
     const tipo = normalizarTexto(campo(item, ["tipoServicio", "Tipo_Servicio", "TipoServicio"]));
     const ubicacionEspecial = normalizarTexto(campo(item, ["ubicacionServicio", "Ubicacion_Servicio", "sucursal", "Sucursal"]));
@@ -343,6 +344,26 @@
 
     const finRegistrado = parseFecha(campo(item, ["fechaFin", "Fecha_Fin", "FechaFin"]));
     let fin = finRegistrado;
+    const puntual = origen === "PARQUE" && item.fuente === "Eventos Parque" &&
+      (!finRegistrado || finRegistrado <= inicio);
+    if (puntual) {
+      if (inicio < inicioDia || inicio >= finDia) return null;
+      const minuto = minutosDesdeMedianoche(inicio);
+      const nombre = campo(item, ["finado", "Finado"]);
+      const tipo = campo(item, ["tipoServicio", "Tipo_Servicio"]);
+      const paquete = campo(item, ["serviciosParque", "Servicios_Parque"]);
+      const lote = campo(item, ["loteNicho", "Lote_Nicho"]);
+      return {
+        ...resolverFila(origen, "", ""), item, inicio, fin: finRegistrado, finRegistrado,
+        minutoInicio: minuto, minutoFin: minuto + 1,
+        titulo: nombre || paquete || tipo || "Servicio Parque",
+        detalle: [tipo, paquete].filter(Boolean).join(" · "),
+        ubicacionTexto: lote ? "Panteón · " + lote : "Panteón JdJP",
+        referencia: campo(item, ["referenciaContrato", "numeroReferencia"]),
+        estado: inicio > ahora ? "Programado" : "Hora programada transcurrida",
+        horarioTexto: formatearHora(inicio) + (finRegistrado ? " · cita puntual" : " · hora fin no registrada")
+      };
+    }
 
     if (!fin || fin <= inicio) {
       const unaHora = new Date(inicio.getTime() + 60 * 60 * 1000);
