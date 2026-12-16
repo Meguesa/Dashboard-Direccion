@@ -83,19 +83,22 @@ printf 'QA backup access check\n' > antes/probe.txt
 ftp "crear respaldo protegido" "mkdir $backup; put antes/backup.htaccess -o $backup/.htaccess; put antes/probe.txt -o $backup/probe.txt; get $backup/.htaccess -o verificado/backup.htaccess"
 cmp antes/backup.htaccess verificado/backup.htaccess
 case "$(http_code "$origin/$backup/probe.txt")" in 403|404) ;; *) echo "::error::Respaldo no protegido";exit 1;;esac
-cmd="put antes/index.php -o $backup/index.php; get $backup/index.php -o verificado/backup-index.php; "
+# One lossless archive rather than ten independent data channels. Retain the
+# original index and all four referenced assets, with a checksum manifest.
+originales=(index.php)
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
- cmd+="put antes/$old -o $backup/$old; get $backup/$old -o verificado/backup-$old; "
+ originales+=("$old")
 done
-ftp "guardar y verificar respaldo de activos" "$cmd"
-cmp antes/index.php verificado/backup-index.php
-for line in "${activos[@]}";do
- read -r kind old <<<"$line"
- cmp "antes/$old" "verificado/backup-$old"
- case "$(http_code "$origin/$backup/$old")" in 403|404) ;; *) exit 1;;esac
-done
-case "$(http_code "$origin/$backup/index.php")" in 403|404) ;; *) exit 1;;esac
+(cd antes && sha256sum "${originales[@]}" > manifest.sha256 && tar -czf ../release/respaldo-original.tar.gz manifest.sha256 "${originales[@]}")
+ftps_transfer put release/respaldo-original.tar.gz "$backup/respaldo-original.tar.gz"
+ftps_transfer get verificado/respaldo-original.tar.gz "$backup/respaldo-original.tar.gz"
+cmp release/respaldo-original.tar.gz verificado/respaldo-original.tar.gz
+mkdir -p verificado/respaldo-original
+tar -xzf verificado/respaldo-original.tar.gz -C verificado/respaldo-original
+(cd verificado/respaldo-original && sha256sum -c manifest.sha256)
+for f in "${originales[@]}";do cmp "antes/$f" "verificado/respaldo-original/$f";done
+case "$(http_code "$origin/$backup/respaldo-original.tar.gz")" in 403|404) ;; *) exit 1;;esac
 echo "Respaldo protegido verificado: $backup"
 # Stage every new versioned asset using libcurl FTPS; verify each read-back
 # independently. No old files or entry references are touched in this stage.
