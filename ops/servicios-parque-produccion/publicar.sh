@@ -75,17 +75,12 @@ for line in "${activos[@]}";do
 done
 case "$(http_code "$origin/$backup/index.php")" in 403|404) ;; *) exit 1;;esac
 echo "Respaldo protegido verificado: $backup"
-# Upload new assets first. Only switch index when all hashes match.
-cmd=""
+# Each destination is a new, run-versioned and currently unreferenced asset.
+# Publish individually, then read back; avoid server rename of temporary JS.
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  new="$kind-parque-directo-$tag.js"
- cmd+="put release/$new -o .$new.upload; mv .$new.upload $new; get $new -o verificado/$new; "
-done
-ftp "publicar cuatro activos versionados" "$cmd"
-for line in "${activos[@]}";do
- read -r kind old <<<"$line"
- new="$kind-parque-directo-$tag.js"
+ ftp "publicar activo $kind" "put release/$new -o $new; get $new -o verificado/$new"
  cmp "release/$new" "verificado/$new"
 done
 ftp "comprobar que los activos vigentes no cambiaron" "get index.php -o verificado/index.before.php; ${readcmd//antes\//verificado\/}"
