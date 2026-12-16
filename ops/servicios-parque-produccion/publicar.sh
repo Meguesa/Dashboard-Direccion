@@ -19,6 +19,28 @@ ftp(){
  done
  return 1
 }
+# Data transfers via a separate libcurl FTPS client. Do not weaken TLS or
+# re-upload an asset just because the read-back connection failed.
+ftps_transfer(){
+ local method="$1" localfile="$2" remote="$3" attempt
+ [[ "$remote" =~ ^[A-Za-z0-9._/-]+$ && "$remote" != *..* && "$remote" != /* ]] || return 2
+ local url="ftp://$FTP_SERVER:21/$remote"
+ local args=(--silent --show-error --ssl-reqd --ftp-pasv --ftp-skip-pasv-ip
+   --connect-timeout 15 --max-time 65 --user "$FTP_USERNAME:$FTP_PASSWORD")
+ for attempt in 1 2 3;do
+   echo "FTPS curl: $method $remote intento $attempt"
+   if [[ "$method" == get ]];then
+     if curl "${args[@]}" --output "$localfile.part" "$url";then
+       mv -f "$localfile.part" "$localfile"; return 0
+     fi
+     rm -f "$localfile.part"
+   elif [[ "$method" == put ]];then
+     if curl "${args[@]}" --upload-file "$localfile" "$url";then return 0;fi
+   else return 2;fi
+   if ((attempt<3));then sleep $((15*attempt));fi
+ done
+ return 1
+}
 http_code(){ curl -sS --retry 2 --connect-timeout 10 --max-time 25 -o /dev/null -w '%{http_code}' "$1"; }
 ftp "leer entrada productiva e inventario" "get index.php -o antes/index.php; cls -a -1 > antes/lista.txt"
 php -l antes/index.php
@@ -75,25 +97,28 @@ for line in "${activos[@]}";do
 done
 case "$(http_code "$origin/$backup/index.php")" in 403|404) ;; *) exit 1;;esac
 echo "Respaldo protegido verificado: $backup"
-# Each destination is a new, run-versioned and currently unreferenced asset.
-# Publish individually, then read back; avoid server rename of temporary JS.
+# Stage every new versioned asset using libcurl FTPS; verify each read-back
+# independently. No old files or entry references are touched in this stage.
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  new="$kind-parque-directo-$tag.js"
- ftp "publicar activo $kind" "put release/$new -o $new; get $new -o verificado/$new"
+ ftps_transfer put "release/$new" "$new"
+ ftps_transfer get "verificado/$new" "$new"
  cmp "release/$new" "verificado/$new"
 done
-ftp "comprobar que los activos vigentes no cambiaron" "get index.php -o verificado/index.before.php; ${readcmd//antes\//verificado\/}"
+# Read current files immediately before switching.
+ftps_transfer get verificado/index.before.php index.php
 cmp antes/index.php verificado/index.before.php
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
+ ftps_transfer get "verificado/$old" "$old"
  cmp "antes/$old" "verificado/$old"
 done
 rollback(){
- if ftp "comprobar entrada para reversion" "get index.php -o verificado/index.actual.php";then
+ if ftps_transfer get verificado/index.actual.php index.php;then
    if cmp -s antes/index.php verificado/index.actual.php;then return 0;fi
    if cmp -s release/index.php verificado/index.actual.php;then
-     ftp "reponer index exacto" "put antes/index.php -o .parque-$tag.rollback.php; mv .parque-$tag.rollback.php index.php; get index.php -o verificado/index.rollback.php" && cmp antes/index.php verificado/index.rollback.php
+     ftps_transfer put antes/index.php ".parque-$tag.rollback.php" && ftp "reponer index exacto" "mv .parque-$tag.rollback.php index.php" && ftps_transfer get verificado/index.rollback.php index.php && cmp antes/index.php verificado/index.rollback.php
    else
      echo "::error::El index cambió externamente; no sobrescribir.";return 1
    fi
@@ -104,20 +129,22 @@ failure(){
  if rollback;then echo "Entrada anterior restaurada o intacta.";else echo "::error::Reversión no confirmada. Respaldo $backup.";fi
  exit 1
 }
-if ! ftp "activar referencias de servicios" "put release/index.php -o .parque-$tag.upload.php; mv .parque-$tag.upload.php index.php; get index.php -o verificado/index.php";then failure;fi
+ftps_transfer put release/index.php ".parque-$tag.upload.php"
+ftps_transfer get verificado/index.staged.php ".parque-$tag.upload.php"
+cmp release/index.php verificado/index.staged.php
+# Recheck actual entry once more prior to the atomic rename.
+ftps_transfer get verificado/index.before-activate.php index.php
+cmp antes/index.php verificado/index.before-activate.php
+if ! ftp "activar referencias atomicas" "mv .parque-$tag.upload.php index.php";then failure;fi
+ftps_transfer get verificado/index.php index.php || failure
 cmp -s release/index.php verificado/index.php || failure
 code="$(http_code "$origin/")" || failure
 [[ "$code" == "$initial_code" ]] || failure
-cmd=""
 for line in "${activos[@]}";do
  read -r kind old <<<"$line"
  new="$kind-parque-directo-$tag.js"
- cmd+="get $old -o verificado/after-$old; get $new -o verificado/after-$new; "
-done
-ftp "verificar integridad posterior" "$cmd" || failure
-for line in "${activos[@]}";do
- read -r kind old <<<"$line"
- new="$kind-parque-directo-$tag.js"
+ ftps_transfer get "verificado/after-$old" "$old" || failure
+ ftps_transfer get "verificado/after-$new" "$new" || failure
  cmp -s "antes/$old" "verificado/after-$old" || failure
  cmp -s "release/$new" "verificado/after-$new" || failure
 done

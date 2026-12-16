@@ -6,11 +6,20 @@ on:
       - 'cpanel-preview-20261105/dashboard-egresos-preview/graph.js'
       - 'cpanel-preview-20261105/dashboard-egresos-preview/servicios-capillas-directos.js'
       - 'tests/test_servicios_capillas_mensuales.js'
+      - 'tests/test_servicios_parque_directos.js'
+      - 'ops/servicios-parque-produccion/**'
       - 'tests/test_ventas_modalidad_dashboard.js'
       - 'tools/patch_live_dashboard_modalidades.py'
       - 'cpanel-preview-20261105/dashboard-egresos-preview/index.php'
       - 'cpanel-preview-20261105/dashboard-egresos-preview/styles.css'
       - '.github/workflows/validar-servicios-capillas-directos.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/validar-servicios-capillas-directos.yml'
+      - 'ops/servicios-parque-produccion/**'
+      - 'tests/test_servicios_parque_directos.js'
+      - 'cpanel-preview-20261105/dashboard-egresos-preview/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +43,7 @@ jobs:
             node --check "cpanel-preview-20261105/dashboard-egresos-preview/$f"
           done
           node tests/test_servicios_capillas_mensuales.js
+          node tests/test_servicios_parque_directos.js
           node tests/test_ventas_modalidad_dashboard.js
           node tests/test_agenda_capillas.js
           node tests/test_agenda_especiales.js
@@ -58,7 +68,9 @@ jobs:
           s+='\n<!-- 20261126-especiales-v2 -->\n'
           p.write_text(s)
           PY
-          python3 tools/patch_live_capillas_mensual.py /tmp/capillas-antes /tmp/capillas-release
+          # Reproducir la entrega histórica con SU fuente, no la versión de hoy.
+          git worktree add --detach /tmp/capillas-entrega fd7eaa12d334f3cb59d7cdf4179230a65d72e15a
+          python3 /tmp/capillas-entrega/tools/patch_live_capillas_mensual.py /tmp/capillas-antes /tmp/capillas-release
           cd /tmp/capillas-release
           sha256sum -c manifest.sha256
           for f in *-20261203-v1.js; do node --check "$f"; done
@@ -84,8 +96,9 @@ jobs:
           s=s.replace('src="servicios-capillas-directos.js?', 'src="servicios-capillas-directos-20261210-ui-v4.js?')
           p.write_text(s+'\n<!-- CAMBIO PRODUCTIVO AJENO A TABLAS -->\n')
           PY
-          python3 -m py_compile tools/patch_live_dashboard_modalidades.py
-          python3 tools/patch_live_dashboard_modalidades.py /tmp/modalidad-antes /tmp/modalidad-release
+          git worktree add --detach /tmp/modalidad-entrega 12c145526d519373373dbf1da914e3572c2d0157
+          python3 -m py_compile /tmp/modalidad-entrega/tools/patch_live_dashboard_modalidades.py
+          python3 /tmp/modalidad-entrega/tools/patch_live_dashboard_modalidades.py /tmp/modalidad-antes /tmp/modalidad-release
           (cd /tmp/modalidad-release && sha256sum -c manifest.sha256)
           node --check /tmp/modalidad-release/app-modalidad-ventas-capillas-20261210-v1.js
           node tests/test_ventas_modalidad_dashboard.js /tmp/modalidad-release/app-modalidad-ventas-capillas-20261210-v1.js /tmp/modalidad-release/index.php

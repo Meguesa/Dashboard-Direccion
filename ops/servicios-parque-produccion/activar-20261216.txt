@@ -1,1 +1,1 @@
-Publicación autorizada 2026-12-16. Reintento 6: transferencia individual de activos nuevos y verificación antes de activar.
+2026-12-16: publicar Parque directo con transferencia FTPS independiente y validacion de integridad antes de activar.

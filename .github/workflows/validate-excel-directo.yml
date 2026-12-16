@@ -8,6 +8,12 @@ on:
       - 'tests/test_excel_directo_build.py'
       - 'cpanel-preview-20261105/**'
       - '.github/workflows/validate-excel-directo.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/validate-excel-directo.yml'
+      - 'tools/build_excel_directo_dashboard.py'
+      - 'tests/test_excel_directo_build.py'
   workflow_dispatch:
 
 permissions:
@@ -54,7 +60,17 @@ jobs:
           cd deploy-excel-directo
           zip -q -r ../dashboard-excel-directo-cpanel.zip .
           cd ..
-          test "$(unzip -Z1 dashboard-excel-directo-cpanel.zip | wc -l)" -eq 31
+          # El constructor define el conjunto exacto: detectar extras, faltantes y duplicados.
+          python3 - <<'PY'
+          import runpy, zipfile
+          from collections import Counter
+          cfg = runpy.run_path("tools/build_excel_directo_dashboard.py")
+          expected = cfg["FILES"] + cfg["SERVER_FILES"] + [".htaccess"]
+          with zipfile.ZipFile("dashboard-excel-directo-cpanel.zip") as z:
+              actual = z.namelist()
+              assert Counter(actual) == Counter(expected), "ZIP no coincide con el inventario de archivos autorizado"
+              assert z.testzip() is None, "ZIP dañado"
+          PY
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'servicios-capillas-directos.js'
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'index.php'
           unzip -Z1 dashboard-excel-directo-cpanel.zip | grep -qx 'graph.js'
