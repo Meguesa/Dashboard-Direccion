@@ -105,6 +105,15 @@ def apply_unique(old,new,live,name):
                 # anchor; never allow an unanchored insertion.
                 before,after="".join(a[i:j]),"".join(b[k:l])
                 if not before or old.count(before)!=1 or target.count(before)!=1:
+                    # The live agenda status can contain additional diagnostics
+                    # from prior releases. Keep them; append only Parque status.
+                    if name=="app" and "formatearFechaHoraCorta(ahora)" in before and "agendaCapillasError" in before and "serviciosParqueDirectosVerificados" in after:
+                        pattern=re.compile(r'(setText\(\s*["\']serviciosDiaActualizado["\']\s*,\s*)(`[^`]+)(`\s*\))')
+                        matches=list(pattern.finditer(target))
+                        if len(matches)==1 and "serviciosParqueDirectosVerificados" not in matches[0].group(2):
+                            target=pattern.sub(lambda m:m.group(1)+m.group(2)+'${!state.datos.serviciosParqueDirectosVerificados ? " · Parque sin verificar" : ""}'+m.group(3),target,count=1)
+                            print("Se conserva diagnóstico productivo previo de agenda y se agrega advertencia Parque.")
+                            continue
                     raise RuntimeError(f"{name}: contexto de parche {i+1}-{j} distinto o ambiguo; no publicar")
                 target=target.replace(before,after,1)
         return target
