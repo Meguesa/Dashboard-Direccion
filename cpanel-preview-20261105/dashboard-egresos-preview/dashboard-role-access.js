@@ -198,6 +198,8 @@
     ocultarSelector(".metas-cobranza-card", !access.metasCobranza);
     ocultarSelector(".servicios-resumen-card", !access.servicios);
     ocultarSelector(".servicios-dia-section", !access.servicios);
+    ocultarSelector("#serviciosCalendarioDiarioSection", !access.servicios);
+    ocultarSelector(".servicios-dia-detail-section", !access.servicios);
 
     ocultarSelector("#pageIngresos", !access.ingresos);
     ocultarSelector("#pageEgresos", !access.egresos);
@@ -238,7 +240,7 @@
 
     ocultarSelector("#pageResumen", false);
     ocultarSelector(".header-actions", false);
-    if (!window.dashboardAccess.graphError) ocultarPanelAcceso();
+    if (!window.dashboardAccess.graphError && !window.dashboardAccess.sourceError) ocultarPanelAcceso();
   }
 
   function limpiarDatosNoAutorizados() {
@@ -249,6 +251,9 @@
       egresos: "egresos",
       ventas: "ventas",
       servicios: "servicios",
+      agendaCapillasOperaciones: "servicios",
+      serviciosCapillasProgramados: "servicios",
+      serviciosCapillasPendientes: "servicios",
       marketing: "marketing",
       marketingMedios: "marketingMedios",
       marketingRedes: "marketingRedes",
@@ -260,6 +265,12 @@
     Object.entries(dataPermissions).forEach(([dataKey, permission]) => {
       if (!access[permission]) window.state.datos[dataKey] = [];
     });
+    if (!access.servicios) {
+      window.state.datos.serviciosCapillasDirectosVerificados = false;
+      window.state.datos.serviciosParqueDirectosVerificados = false;
+      window.state.datos.serviciosCapillasDirectosActualizados = "";
+      window.state.datos.serviciosParqueDirectosActualizados = "";
+    }
   }
 
   function paginaPermitida(page) {
@@ -287,6 +298,7 @@
     window.dashboardAccess.permissions = role ? { ...ROLE_ACCESS[role] } : {};
     window.dashboardAccess.configured = true;
     window.dashboardAccess.graphError = null;
+    window.dashboardAccess.sourceError = null;
 
     limpiarDatosNoAutorizados();
     aplicarRestriccionesVisuales();
@@ -322,67 +334,46 @@
 
   const originalCargarDatosSharePoint = typeof window.cargarDatosSharePoint === "function" ? window.cargarDatosSharePoint : null;
 
+  // JJP_LECTURA_HOMOLOGADA_PERFILES_V1: one source for every authorized role.
+  // The role matrix above remains unchanged. Source failures never count as
+  // a successful refresh or persist a partial snapshot.
+  const cargasInicialesHomologadas = new Set();
   window.cargarDatosSharePoint = async function (opciones = {}) {
-    const access = window.dashboardAccess.permissions;
     const role = window.dashboardAccess.role;
-
-    if (!role) {
-      mostrarPanelAcceso("denied", "Acceso al Dashboard no autorizado", "No se encontró un rol válido para esta cuenta.");
+    if (!role || !originalCargarDatosSharePoint) {
+      mostrarPanelAcceso("denied", "Acceso al Dashboard no autorizado", "No se encontró un perfil o lector válido.");
       return null;
     }
-
-    if (role === "Direccion" && originalCargarDatosSharePoint) return originalCargarDatosSharePoint(opciones);
-
     window.dashboardAccess.graphError = null;
-    setAuthStatus(`Actualizando información del perfil ${window.dashboardAccess.label}...`);
-
-    const modoCarga = opciones.modoCarga || "incremental";
-    const mesesRecargados = modoCarga === "completa" ? [] : obtenerMesesRecargaReciente();
-    const mesesFiltro = mesesRecargados.length ? mesesRecargados : [];
-
+    window.dashboardAccess.sourceError = null;
+    const cuenta = window.dashboardAccess.account?.homeAccountId || window.dashboardAccess.account?.username || "";
+    const key = "dashboardFuentesHomologadas20261216:" + role + ":" + cuenta;
+    let completada = cargasInicialesHomologadas.has(key);
+    try { completada = completada || localStorage.getItem(key) === "1"; } catch (_) {}
+    const modoCarga = completada ? (opciones.modoCarga || "incremental") : "completa";
     try {
-      const ingresos = access.ingresos ? await obtenerIngresosExcel() : [];
-      const egresos = access.egresos ? await obtenerEgresosExcel(mesesFiltro) : [];
-      const ventas = access.ventas ? await obtenerVentasSharePoint(mesesFiltro) : [];
-      const marketing = access.marketing ? await obtenerMarketingSharePoint() : [];
-      const marketingMedios = access.marketingMedios ? await obtenerMarketingMediosSharePoint() : [];
-      const marketingRedes = access.marketingRedes ? await obtenerMarketingRedesSharePoint() : [];
-      const servicios = access.servicios ? await obtenerServiciosSharePoint(mesesFiltro) : [];
-      const metasCobranza = access.metasCobranza ? await obtenerMetasCobranzaSharePoint(mesesFiltro) : [];
-      const metasVentas = access.metasVentas ? await obtenerMetasVentasSharePoint(mesesFiltro) : [];
-      const alertas = access.alertas ? await obtenerAlertasSharePoint(mesesFiltro) : [];
-      const parquePropiedades = access.parquePropiedades ? await obtenerParquePropiedadesSharePoint() : [];
-
-      if (window.dashboardAccess.graphError) {
-        setAuthStatus("No fue posible leer una o más listas autorizadas.");
+      const datos = await originalCargarDatosSharePoint({ ...opciones, modoCarga });
+      if (!datos || window.dashboardAccess.graphError) {
+        window.dashboardAccess.sourceError = "No se pudo consultar una fuente autorizada.";
+        mostrarPanelAcceso("error", "Información no actualizada", "Una fuente autorizada no se pudo consultar. Se conserva la última lectura disponible; no utilizar como información actualizada.");
         return null;
       }
-
-      const datos = {
-        listas: [], ingresos, egresos, ventas, servicios, marketing, marketingMedios, marketingRedes,
-        metasCobranza, metasVentas, alertas, parquePropiedades, mesesRecargados, modoCarga
-      };
-
-      const resumen = [];
-      if (access.ingresos) resumen.push(`Ingresos: ${ingresos.length}`);
-      if (access.egresos) resumen.push(`Egresos: ${egresos.length}`);
-      if (access.ventas) resumen.push(`Ventas: ${ventas.length}`);
-      if (access.servicios) resumen.push(`Servicios: ${servicios.length}`);
-      if (access.marketing) resumen.push(`Marketing: ${marketing.length}`);
-      if (access.metasCobranza) resumen.push(`Metas cobranza: ${metasCobranza.length}`);
-
-      setText("sharePointStatus", `Datos autorizados actualizados. ${resumen.join(", ")}.`);
-      setAuthStatus(`Información del perfil ${window.dashboardAccess.label} actualizada correctamente.`);
+      // The original Graph reader and Excel adapters remain the source for
+      // each dataset. Their verified/unavailable statuses are not overridden.
+      if (window.dashboardAccess.permissions.servicios &&
+          (datos.serviciosCapillasMensualesError || datos.serviciosParqueMensualesError)) {
+        window.dashboardAccess.sourceError = "No se pudo consultar una lista de Operaciones.";
+        mostrarPanelAcceso("error", "Servicios sin verificar", "No fue posible leer una lista de Operaciones. Se conserva la última lectura disponible.");
+        return null;
+      }
+      cargasInicialesHomologadas.add(key);
+      if (cuenta) { try { localStorage.setItem(key, "1"); } catch (_) {} }
       ocultarPanelAcceso();
       return datos;
     } catch (error) {
-      console.error("Error cargando los datos autorizados del Dashboard:", error);
-      mostrarPanelAcceso(
-        "error",
-        "Error al actualizar el Dashboard",
-        "No fue posible consultar las listas asignadas a este perfil. Revisa los permisos de SharePoint y vuelve a intentar."
-      );
-      setAuthStatus("Error al actualizar los datos autorizados.");
+      window.dashboardAccess.sourceError = "No se pudo actualizar.";
+      console.error("Error cargando las fuentes autorizadas del Dashboard:", error);
+      mostrarPanelAcceso("error", "Información no actualizada", "No fue posible actualizar las fuentes autorizadas. Verifica la última lectura.");
       return null;
     }
   };

@@ -294,12 +294,16 @@ function obtenerUrlCampoSharePoint(valor) {
 }
 
 async function cargarDatosSharePoint(opciones = {}) {
+  // JJP_LECTURA_HOMOLOGADA_PERFILES_V1: a single reader, existing profile.
+  const access = window.dashboardAccess?.permissions || {};
+  const perfil = window.dashboardAccess?.role;
+  if (!perfil) throw new Error("Dashboard sin perfil autorizado");
   try {
     setAuthStatus("Actualizando datos desde SharePoint...");
 
-    await probarConexionSharePoint();
+    if (perfil === "Direccion") await probarConexionSharePoint();
 
-    const listas = await obtenerListasSharePoint();
+    const listas = perfil === "Direccion" ? await obtenerListasSharePoint() : [];
 
     const modoCarga = opciones.modoCarga || "incremental";
     const mesesRecargados = modoCarga === "completa"
@@ -311,27 +315,27 @@ async function cargarDatosSharePoint(opciones = {}) {
     console.log("Modo carga dashboard:", modoCarga);
     console.log("Meses a recargar:", mesesRecargados);
 
-    const ingresos = await obtenerIngresosExcel(usarFiltroMeses ? mesesRecargados : []);
-    const egresos = await obtenerEgresosExcel(usarFiltroMeses ? mesesRecargados : []);
-    const ventas = await obtenerVentasSharePoint(usarFiltroMeses ? mesesRecargados : []);
+    const ingresos = access.ingresos === true ? (await obtenerIngresosExcel(usarFiltroMeses ? mesesRecargados : [])) : [];
+    const egresos = access.egresos === true ? (await obtenerEgresosExcel(usarFiltroMeses ? mesesRecargados : [])) : [];
+    const ventas = access.ventas === true ? (await obtenerVentasSharePoint(usarFiltroMeses ? mesesRecargados : [])) : [];
     // En aperturas con cache no necesitamos volver a descargar toda la
     // informacion historica de Marketing. La fotografia almacenada se conserva
     // localmente y una carga manual/completa puede reconstruirla cuando se requiera.
-    const marketing = await obtenerMarketingSharePoint();
-    const marketingMedios = await obtenerMarketingMediosSharePoint();
-    const marketingRedes = await obtenerMarketingRedesSharePoint();
-    const servicios = await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : []);
-    const [agendaCapillasOperaciones, eventosParque] = await Promise.all([
+    const marketing = access.marketing === true ? (await obtenerMarketingSharePoint()) : [];
+    const marketingMedios = access.marketingMedios === true ? (await obtenerMarketingMediosSharePoint()) : [];
+    const marketingRedes = access.marketingRedes === true ? (await obtenerMarketingRedesSharePoint()) : [];
+    const servicios = access.servicios === true ? (await obtenerServiciosSharePoint(usarFiltroMeses ? mesesRecargados : [])) : [];
+    const [agendaCapillasOperaciones, eventosParque] = access.servicios === true ? (await Promise.all([
       obtenerAgendaCapillasOperacionesSeguro(),
       obtenerEventosParqueOperacionesSeguro()
-    ]);
+    ])) : [{servicios: [], serviciosMensuales: [], error: "Sección no autorizada"}, {servicios: [], error: "Sección no autorizada"}];
     const mesesMetaRecientes = usarFiltroMeses ? mesesRecargados : obtenerMesesRecargaReciente();
-    const metasCobranza = await obtenerMetasCobranzaExcel(mesesMetaRecientes);
-    const metasVentas = await obtenerMetasVentasSharePoint(usarFiltroMeses ? mesesRecargados : []);
-    const alertas = await obtenerAlertasSharePoint(usarFiltroMeses ? mesesRecargados : []);
-    const parquePropiedades = modoCarga === "completa"
+    const metasCobranza = access.metasCobranza === true ? (await obtenerMetasCobranzaExcel(mesesMetaRecientes)) : [];
+    const metasVentas = access.metasVentas === true ? (await obtenerMetasVentasSharePoint(usarFiltroMeses ? mesesRecargados : [])) : [];
+    const alertas = access.alertas === true ? (await obtenerAlertasSharePoint(usarFiltroMeses ? mesesRecargados : [])) : [];
+    const parquePropiedades = access.parquePropiedades === true ? (modoCarga === "completa"
       ? await obtenerParquePropiedadesSharePoint()
-      : [];
+      : []) : [];
 
     const datos = {
       listas,
