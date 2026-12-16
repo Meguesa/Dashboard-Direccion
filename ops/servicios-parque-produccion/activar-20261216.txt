@@ -1,1 +1,1 @@
-2026-12-16: continuar publicación existente reutilizando respaldo verificado 49902094486-1.
+2026-12-16: activar Parque sobre los activos Ventas Excel realmente observados en el navegador, preservando las referencias restantes.

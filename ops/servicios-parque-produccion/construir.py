@@ -37,7 +37,7 @@ def inventory(index):
     if not ("JJP_MARKETING_EXCEL_LIVE" in index and "ob_start" in index and
             "dashboard-marketing-comparativas-" in index and direct is None):
         raise RuntimeError("Entrada no identificada como envoltorio vigente de Marketing")
-    if any(old in index for old in WRAPPER_FILES.values()):
+    if any(old in index for old in (WRAPPER_FILES if files is None else files).values()):
         raise RuntimeError("Referencias parciales en el envoltorio; no publicar")
     return {n:(None,filename) for n,filename in WRAPPER_FILES.items()},True
 
@@ -78,6 +78,51 @@ ob_start(static function(string $html): string {
 });
 '''.replace("__PAIRS__",entries).replace("__TAG__",tag)
     return index[:pos]+"\n"+callback+"\n"+index[pos:],callback
+
+def activos_reales(listing):
+    # The browser showed ventas-e...-20261210-{app,graph}.js, not the
+    # older intermediate Capillas/Modalidades assets. Require one exact match.
+    names = {line.strip().removeprefix("./") for line in listing.splitlines()}
+    files = {}
+    for role in ("app", "graph"):
+        matches = sorted(x for x in names if re.fullmatch(
+            r"ventas-e[A-Za-z0-9_-]*-20261210-" + role + r"\.js", x))
+        if len(matches) != 1:
+            raise RuntimeError(f"{role}: activos productivos coincidentes: {matches}; cancelar")
+        files[role] = matches[0]
+    if files["app"].removesuffix("-app.js") != files["graph"].removesuffix("-graph.js"):
+        raise RuntimeError("App y Graph no pertenecen a la misma entrega")
+    for role in ("servicios-capillas-directos", "dashboard-daily-calendar"):
+        files[role] = WRAPPER_FILES[role]
+        if files[role] not in names:
+            raise RuntimeError(f"Falta activo observado en Chrome: {files[role]}")
+    return files
+
+def verified_entry(current, original):
+    # The successful activation of 49903055904 was verified before its
+    # redundant post-check timed out. A later rollback could not be confirmed.
+    # Accept only the exact prior original or exact ineffective wrapper.
+    previous, _ = wrapper_patch(original, "49903055904-1")
+    if current != original and current != previous:
+        raise RuntimeError("El index vigente difiere de las dos versiones verificadas; no sobrescribir")
+    return original
+
+def wrapper_patch_real(index, tag, files):
+    global WRAPPER_FILES
+    old = WRAPPER_FILES
+    try:
+        WRAPPER_FILES = files
+        revised, callback = wrapper_patch(index, tag)
+    finally:
+        WRAPPER_FILES = old
+    # Match relative, root-relative and same-origin absolute script URLs.
+    # The four unique matches are sufficient; do not rely on a page section ID.
+    adjusted = callback.replace("    if (strpos($html, 'pageServiciosParque') === false) return $html;\n", "")
+    adjusted = adjusted.replace("(?:/dashboard/|\\./)?", "(?:https://portal\\.juanpablo\\.com\\.mx/dashboard/|/dashboard/|\\./)?")
+    if adjusted == callback or "pageServiciosParque" in adjusted:
+        raise RuntimeError("No se pudo adaptar la sustitucion de referencias")
+    return revised.replace(callback, adjusted, 1), adjusted
+
 
 def snapshot(ref,name):
     return subprocess.check_output(["git", "show", f"{ref}:{SOURCE}/{name}.js"]).decode("utf-8")
@@ -121,11 +166,15 @@ def apply_unique(old,new,live,name):
         raise RuntimeError(f"{name}: no se pudo reconstruir el cambio revisado")
     return apply(live)
 
-def build(inp,out,tag):
+def build(inp,out,tag,files=None,base_entry=None):
     if not re.fullmatch(r"\d+-\d+",tag):
         raise RuntimeError("Etiqueta no válida")
     index=(inp/"index.php").read_bytes().decode("utf-8")
-    mapping,wrapper=inventory(index)
+    if files is None:
+        mapping,wrapper=inventory(index)
+    else:
+        index=verified_entry(index,base_entry)
+        mapping,wrapper={name:(None,files[name]) for name in NAMES},True
     out.mkdir(parents=True,exist_ok=True)
     if any(out.iterdir()):
         raise RuntimeError("Carpeta de release no vacía")
@@ -144,12 +193,18 @@ def build(inp,out,tag):
             index,count=pattern.subn(target,index)
             if count<1: raise RuntimeError(f"Referencia cambió: {name}")
     if wrapper:
-        index,callback=wrapper_patch(index,tag)
+        index,callback=(wrapper_patch(index,tag) if files is None else wrapper_patch_real(index,tag,files))
         # Exercise the exact inserted callback with only synthetic HTML.
-        html='<html><body id="pageServiciosParque">'+''.join(f'<script src="/dashboard/{old}?v=old"></script>' for old in WRAPPER_FILES.values())+'</body></html>'
+        html='<html><body id="pageServiciosParque">'+''.join(f'<script src="/dashboard/{old}?v=old"></script>' for old in (WRAPPER_FILES if files is None else files).values())+'</body></html>'
         expected=html
-        for name,old in WRAPPER_FILES.items(): expected=expected.replace(old+"?v=old",f"{name}-parque-directo-{tag}.js?v={tag}")
-        for case,expected_result in [(html,expected),(html.replace(WRAPPER_FILES["app"],"another.js"),html.replace(WRAPPER_FILES["app"],"another.js"))]:
+        for name,old in (WRAPPER_FILES if files is None else files).items(): expected=expected.replace(old+"?v=old",f"{name}-parque-directo-{tag}.js?v={tag}")
+        actual_app=(WRAPPER_FILES if files is None else files)["app"]
+        negative=html.replace(actual_app,"another.js")
+        cases=[(html,expected),(negative,negative)]
+        if files is not None:
+            cases.extend([(html.replace('src="/dashboard/', 'src="https://portal.juanpablo.com.mx/dashboard/'),expected.replace('src="/dashboard/', 'src="https://portal.juanpablo.com.mx/dashboard/')),
+                (html.replace('src="/dashboard/', 'src="'),expected.replace('src="/dashboard/', 'src="'))])
+        for case,expected_result in cases:
             testscript="<?php\n"+callback+"\necho "+json.dumps(case)+";\n"
             result=subprocess.check_output(["php"],input=testscript.encode("utf-8")).decode("utf-8")
             if result!=expected_result: raise RuntimeError("Prueba de sustitución PHP no coincide")
