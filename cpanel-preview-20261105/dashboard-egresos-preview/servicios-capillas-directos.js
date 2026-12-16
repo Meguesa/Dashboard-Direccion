@@ -1,5 +1,5 @@
 /* Servicios Capillas: fuente operativa mensual (desde 2026-12).
- * BI_Servicios permanece intacto como fuente de meses anteriores y Parque.
+ * BI_Servicios permanece intacto como fuente de meses anteriores.
  * Fuente operativa: SharePoint Operaciones / Eventos Capillas (lectura solamente).
  */
 (function () {
@@ -32,7 +32,14 @@
     if (/^\d{4}-\d{2}$/.test(original)) return original;
     return mesLocal(fechaServicio(item));
   }
+  function esParque(item) {
+    const origenes = ["origen", "tipoOrigen", "fuente"].map(k => acentuar(item?.[k]));
+    if (origenes.some(x => x.includes("CAPILLA"))) return false;
+    return origenes.some(x => x.includes("PARQUE") || x.includes("PANTEON")) ||
+      /LOTE|NICHO|SECCION/.test(acentuar(item?.ubicacionServicio));
+  }
   function esCapillas(item) {
+    if (esParque(item)) return false;
     return ["origen", "tipoOrigen", "fuente"].some(k =>
       acentuar(item?.[k]).includes("CAPILLA")
     ) || ["sucursal", "ubicacionServicio"].some(k =>
@@ -91,6 +98,53 @@
       sinFechaConfirmada: pendienteFecha,
       agendaSinVelacion: sinVelacion
     };
+  }
+  function transformarParque(item, ahora = new Date()) {
+    const c = item?.fields || {};
+    if (c.ModoPrueba === true || acentuar(c.ModoPrueba) === "TRUE") return null;
+    const texto = value => String(value ?? "").trim();
+    const inicio = fecha(c.FechaHoraInicio);
+    const finOriginal = fecha(c.FechaHoraFin);
+    const fin = inicio && finOriginal && finOriginal >= inicio ? finOriginal : null;
+    const registro = fecha(c.Created || item.createdDateTime);
+    const efectiva = inicio || registro;
+    const mes = mesLocal(efectiva);
+    if (!efectiva || mes < CORTE || !item.id) return null;
+    const contrato = texto(c.Numero_x0020_de_x0020_Contrato);
+    const lote = texto(c.NumLote_x002f_Nicho);
+    const ubicacion = texto(c.Ubicaci_x00f3_n);
+    const nombreTitulo = texto(c.Title).split(/\s+-\s+/)[0];
+    const finado = texto(c.Finado || c.TitularSubstituto) || nombreTitulo;
+    return {
+      id: "operaciones-parque-" + item.id, idOrigen: String(item.id),
+      fuente: "Eventos Parque", origen: "Parque", tipoOrigen: "Parque",
+      mes, referenciaContrato: contrato, numeroReferencia: contrato,
+      fechaServicio: efectiva.toISOString(), fechaFin: fin ? fin.toISOString() : "",
+      fechaCreacionOrigen: registro ? registro.toISOString() : "",
+      fechaCreacionOriginal: registro ? registro.toISOString() : "",
+      finado, titular: texto(c.Titular),
+      previsionUsoInmediato: texto(c.PrevisionUsoInmediato),
+      ubicacionServicio: ubicacion, sucursal: ubicacion,
+      tipoServicio: texto(c.TipodeServicio), serviciosParque: texto(c.Servicio),
+      seccion: texto(c.Seccion), manzana: texto(c.Manzana),
+      loteNicho: lote, numLoteNicho: lote,
+      responsable: texto(c.AsistenteFunerarioTexto),
+      estatusLiquidacion: texto(c.EstatusLiquidacion),
+      sinFechaConfirmada: !inicio,
+      estadoDirectoMensual: !inicio ? "sin_fecha" : inicio > ahora ? "programado"
+        : fin && fin <= ahora ? "concluido" : fin ? "iniciado" : "hora_transcurrida"
+    };
+  }
+  function fusionarParque(bi = [], operativos = []) {
+    // Un contrato puede tener varias operaciones; solo deduplicar por ID de lista.
+    const registrados = [...new Map(operativos.filter(x => x && x.mes >= CORTE &&
+      x.fuente === "Eventos Parque" && x.idOrigen).map(x => [x.idOrigen, x])).values()];
+    return bi.filter(x => !(esParque(x) && mesBI(x) >= CORTE)).concat(registrados);
+  }
+  function parqueVerificado(state, periodo) {
+    const meses = Array.isArray(periodo) ? periodo : [periodo];
+    return !meses.some(x => String(x) >= CORTE) ||
+      state.datos.serviciosParqueDirectosVerificados === true;
   }
   function separar(servicios = [], ahora = new Date()) {
     const vistos = new Set();
@@ -171,7 +225,24 @@
     mensaje.textContent = "ADVERTENCIA: la lectura de Eventos Capillas no se pudo validar. Los totales recientes no están conciliados; no utilizarlos para informes hasta actualizar. " +
       String(state.datos.serviciosCapillasError || "");
   }
+  function mostrarEstadoParque(state, periodo) {
+    let mensaje = document.getElementById("estadoConciliacionParque");
+    if (parqueVerificado(state, periodo)) {
+      mensaje?.remove();
+      return;
+    }
+    const raiz = document.querySelector("#pageServiciosParque .page-header");
+    if (!raiz) return;
+    if (!mensaje) {
+      mensaje = document.createElement("div");
+      mensaje.id = "estadoConciliacionParque";
+      mensaje.setAttribute("role", "status");
+      mensaje.style.cssText = "padding:10px 14px;margin:10px 0 16px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:13px;line-height:1.5";
+      raiz.insertAdjacentElement("afterend", mensaje);
+    }
+    mensaje.textContent = "ADVERTENCIA: Eventos Parque sin verificar. Se conserva la última lectura disponible; no utilizar los totales recientes para informes hasta actualizar.";
+  }
   window.JJPCapillasDirecto = {
-    CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado
+    CORTE, TZ, fecha, mesLocal, esCapillas, mesBI, transformar, separar, fusionar, mostrarEstado, esParque, transformarParque, fusionarParque, parqueVerificado, mostrarEstadoParque
   };
 })();
