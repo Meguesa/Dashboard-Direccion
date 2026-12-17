@@ -103,23 +103,49 @@ for f in "${versioned[@]}" "$preflight";do
  fi
 done
 case "$(http_code "$origin/dashboard-perfiles-datos-$tag.php")" in 401|403) ;; *) exit 1;;esac
-# A short-lived proof-of-access checks the app token against the single
-# Dashboard app and selected lists, with no user data or token in the response.
+# A bounded app-only check confirms the single Entra app and six selected
+# lists. Do not follow HTTP redirects or accept an HTML/empty login response.
 echo "Validar Entra (cinco perfiles) y SharePoint (seis listas), antes de activar."
-curl -fsS --connect-timeout 10 --max-time 95 -X POST -H "X-JJP-Release-Proof: $proof"  -o verificado/preflight.json "$origin/$preflight"
+python3 "$root/check-preflight.py" --test
+preflight_http(){
+ local method="$1"
+ rm -f verificado/preflight.json verificado/preflight.http
+ local args=(--silent --show-error --connect-timeout 10 --max-time 95
+   -H 'Accept: application/json' -H 'Cache-Control: no-store'
+   --output verificado/preflight.json --write-out '%{http_code} %{content_type}')
+ # GET avoids empty-body POST redirects on some PHP hosting gateways.
+ # If a proxy does not forward the custom header, use a standard form body.
+ if [[ "$method" == GET ]];then
+   args+=(-H "X-JJP-Release-Proof: $proof")
+ else
+   args+=(--data-urlencode "proof=$proof")
+ fi
+ if ! curl "${args[@]}" "$origin/$preflight" > verificado/preflight.http;then
+   echo "::warning::Comprobación HTTP interrumpida ($method)."
+   return 2
+ fi
+ JJP_RELEASE_PROOF="$proof" python3 "$root/check-preflight.py" verificado/preflight.http verificado/preflight.json "$tag"
+}
+result=0
+preflight_http GET || result=$?
+# Only alternate transport for an invalid response, never retry a genuine
+# signed denial of permissions. Neither request moves any production files.
+if [[ "$result" == 2 ]];then
+ echo "::warning::GET no devolvió una constancia autenticada; comprobación alternativa por formulario POST."
+ result=0
+ preflight_http POST || result=$?
+fi
 unset proof
-# Delete the test endpoint before any activation. Even if deletion fails it
-# cannot answer without the masked one-time proof and expires automatically.
+# Remove the temporary proof before any production activation.
 ftp "retirar comprobación temporal" "rm $preflight"
-python3 - <<'PY2'
-import json
-r=json.load(open('verificado/preflight.json'))
-print('Entra cinco perfiles:', r.get('roles') is True)
-lists=r.get('listas',{})
-for name,ok in lists.items():print(name,':', 'OK' if ok is True else 'NO DISPONIBLE')
-if r.get('ok') is not True or r.get('roles') is not True or set(lists)!={'BI_Servicios','BI_Alertas','BI_Metas_Ventas','BI_Parque_Propiedades','Eventos Capillas','Eventos Parque'} or not all(x is True for x in lists.values()):
-    raise SystemExit('::error::La aplicación no pudo leer uno o más recursos requeridos. No se cambió la entrada productiva.')
-PY2
+if [[ "$result" != 0 ]];then
+ if [[ "$result" == 1 ]];then
+   echo "::error::Entra o SharePoint no acreditaron todos los recursos. Entrada productiva intacta."
+ else
+   echo "::error::No se recibió respuesta autenticada del servidor. Entrada productiva intacta."
+ fi
+ exit 1
+fi
 # Stage the PHP updates in the protected directory. Read back staged bytes,
 # and compare the live originals immediately before activation.
 cmd=""; i=0

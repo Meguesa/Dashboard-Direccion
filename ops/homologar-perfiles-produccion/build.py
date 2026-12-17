@@ -249,7 +249,7 @@ def build(inp,out,tag,proof_hash):
     for p,name in [("endpoint.template.php",api),("preflight.template.php",preflight)]:
         s=read(ROOT/p).replace("__AUTH__",auth).replace("__LISTS__",lists)
         if p.startswith("preflight"):
-            s=s.replace("__PROOF_HASH__",proof_hash).replace("__EXPIRES__",str(int(time.time())+1200))
+            s=s.replace("__PROOF_HASH__",proof_hash).replace("__EXPIRES__",str(int(time.time())+1200)).replace("__TAG__",tag)
         write(out/name,s)
     write(out/f"graph-perfiles-{tag}.js",patch_graph(graph_old,api,mapping))
     write(out/f"app-perfiles-{tag}.js",patch_app(app_old))
