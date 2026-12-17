@@ -7,6 +7,8 @@ Centro de control financiero, comercial y operativo de Jardines de Juan Pablo.
 
 ## Empezar aquí
 
+- [Consolidación publicada 17/12/2026 y limpieza pendiente](docs/operacion/resultado-consolidacion-20261217.md): resultado verificado de la publicación, activos conservados y cuarentena propuesta.
+
 - [Estado de producción, fuentes y reglas de publicación](docs/operacion/estado-produccion.md): mapa de los módulos y referencias de código realmente utilizadas.
 - [Inventario y clasificación de ramas](docs/operacion/inventario-ramas-20261211.md): SHA y relación con main de todas las ramas.
 - [Workflows históricos archivados](archivo/workflows/2026-12-11/README.md): 21 definiciones anteriores, preservadas exactamente fuera de la carpeta activa.
@@ -22,7 +24,8 @@ Centro de control financiero, comercial y operativo de Jardines de Juan Pablo.
 | `tests/` | Validaciones automatizadas sin publicar cPanel. |
 | `.github/workflows/` | Ocho definiciones vigentes: siete validaciones/controles y un procedimiento incremental de publicación visual. |
 | `archivo/workflows/2026-12-11/` | Despliegues, diagnósticos y restauraciones anteriores, archivados; no ejecutar. |
-| `cpanel-preview-20261105/`, archivos raíz | Instantáneas y referencias históricas, no copia canónica de producción. |
+| `styles-consolidado.css` | Hoja de estilo canónica publicada en ambas vistas de producción el 17/12/2026. |
+| `cpanel-preview-20261105/`, demás archivos raíz | Instantáneas y referencias históricas, no copia canónica de producción. |
 | `docs/operacion/` | Documentación de operación y trazabilidad. |
 
 ## Reglas de mantenimiento
