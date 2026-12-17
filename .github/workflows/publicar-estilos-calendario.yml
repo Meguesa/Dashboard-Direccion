@@ -1,6 +1,15 @@
-name: Publicar estilos del calendario diario
+name: Consolidar estilos e inventariar Dashboard
 on:
   workflow_dispatch:
+    inputs:
+      modo:
+        description: Preparar sin escrituras o publicar únicamente los estilos consolidados
+        required: true
+        type: choice
+        default: preparar
+        options:
+          - preparar
+          - publicar
 permissions:
   contents: read
 concurrency:
@@ -9,24 +18,33 @@ concurrency:
 jobs:
   publicar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
           coverage: none
-      - name: Validar publicacion de estilos
+      - name: Validar consolidacion
         run: |
           set -euo pipefail
-          python3 -m py_compile ops/estilos-calendario/preparar.py
+          python3 -m py_compile ops/estilos-calendario/preparar.py ops/estilos-calendario/inventario.py
           python3 ops/estilos-calendario/preparar.py test
           bash -n ops/estilos-calendario/publicar.sh
       - name: Instalar FTPS
         run: sudo apt-get update -qq && sudo apt-get install -y lftp
-      - name: Respaldar y publicar estilos
+      - name: Preparar o publicar estilos
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          MODO: ${{ inputs.modo }}
         run: bash ops/estilos-calendario/publicar.sh
+      - name: Entregar CSS e inventario sin secretos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consolidacion-dashboard-${{ github.run_id }}
+          path: informe/
+          if-no-files-found: ignore
+          retention-days: 7
