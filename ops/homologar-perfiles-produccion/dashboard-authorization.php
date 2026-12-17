@@ -50,16 +50,46 @@ function jjp_dashboard_can(?string $role, string $area): bool {
     return $role!==null && in_array($area, JJP_DASHBOARD_ROLE_AREAS[$role]??[], true);
 }
 
-/* Return the existing Portal Graph token, only for the expected tenant/app. */
-function jjp_dashboard_graph_token(): string {
-    static $token=null;
-    if ($token!==null) return $token;
-    $config=portal_sharepoint_config();
-    if (strtolower($config['tenantId']??'')!==JJP_DASHBOARD_TENANT_ID
-        || strtolower($config['clientId']??'')!==JJP_PORTAL_APP_ID) {
+/* Usar exclusivamente la identidad propia del Portal. */
+function jjp_dashboard_portal_graph_config(array $raw): array {
+    $config = [
+        'tenantId' => trim((string) ($raw['tenant_id'] ?? '')),
+        'clientId' => trim((string) ($raw['client_id'] ?? '')),
+        'clientSecret' => (string) ($raw['client_secret'] ?? ''),
+    ];
+
+    if (strtolower($config['tenantId']) !== JJP_DASHBOARD_TENANT_ID
+        || strtolower($config['clientId']) !== JJP_PORTAL_APP_ID
+        || $config['clientSecret'] === '') {
         throw new RuntimeException('DASHBOARD_GRAPH_CONFIGURATION_INVALID');
     }
-    return $token=portal_graph_app_token($config);
+
+    return $config;
+}
+
+function jjp_dashboard_graph_token(): string {
+    static $token = null;
+    if ($token !== null) return $token;
+
+    $path = '/home/juanpab1/portal-config/config.php';
+
+    if (!is_readable($path)) {
+        throw new RuntimeException('DASHBOARD_GRAPH_CONFIGURATION_INVALID');
+    }
+
+    $raw = require $path;
+
+    if (!is_array($raw)) {
+        throw new RuntimeException('DASHBOARD_GRAPH_CONFIGURATION_INVALID');
+    }
+
+    if (!function_exists('portal_graph_app_token')) {
+        require_once dirname(__DIR__) . '/includes/portal-sharepoint.php';
+    }
+
+    return $token = portal_graph_app_token(
+        jjp_dashboard_portal_graph_config($raw)
+    );
 }
 
 /* GET only. Callers construct fixed paths; pagination must stay on that path. */
