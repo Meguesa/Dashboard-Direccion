@@ -171,9 +171,17 @@ function jjp_dashboard_assignments(array $sp, ?string $oid=null): array {
     }
     $path='/v1.0/servicePrincipals/'.strtolower($sp['id']).'/appRoleAssignedTo';
     $query=['$select'=>'principalId,principalType,resourceId,appRoleId'];
-    if ($oid!==null) $query['$filter']='principalId eq '.strtolower($oid);
     $url='https://graph.microsoft.com'.$path.'?'.http_build_query($query,'','&',PHP_QUERY_RFC3986);
-    return iterator_to_array(jjp_dashboard_graph_pages($url,$path,20),false);
+    $assignments=iterator_to_array(jjp_dashboard_graph_pages($url,$path,20),false);
+    if ($oid===null) return $assignments;
+
+    // Graph rejects the principalId filter. Filter locally only by the authenticated principal.
+    $oid=strtolower($oid);
+    return array_values(array_filter($assignments, static function ($assignment) use ($oid): bool {
+        return is_array($assignment)
+            && jjp_dashboard_guid($assignment['principalId']??null)
+            && strtolower($assignment['principalId'])===$oid;
+    }));
 }
 function jjp_dashboard_require_profile(): string {
     try { $role=jjp_dashboard_session_role(); }
