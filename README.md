@@ -24,7 +24,8 @@ Centro de control financiero, comercial y operativo de Jardines de Juan Pablo.
 | `tests/` | Validaciones automatizadas sin publicar cPanel. |
 | `.github/workflows/` | Ocho definiciones vigentes: siete validaciones/controles y un procedimiento incremental de publicación visual. |
 | `archivo/workflows/2026-12-11/` | Despliegues, diagnósticos y restauraciones anteriores, archivados; no ejecutar. |
-| `styles-consolidado.css` | Hoja de estilo canónica publicada en ambas vistas de producción el 17/12/2026. |
+| `styles-consolidado.css` | Única hoja CSS en raíz; versión canónica publicada en ambas vistas de producción el 17/12/2026. |
+| `archivo/estilos-raiz-20261217/` | Siete hojas históricas preservadas byte por byte; el índice histórico y constructor legado conservan acceso a ellas. No publicar como producción. |
 | `cpanel-preview-20261105/`, demás archivos raíz | Instantáneas y referencias históricas, no copia canónica de producción. |
 | `docs/operacion/` | Documentación de operación y trazabilidad. |
 

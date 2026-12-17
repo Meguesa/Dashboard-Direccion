@@ -62,7 +62,7 @@ done
 new_view="dashboard-perfiles-vigente-$tag.php"
 new_legacy="index-ventas-legado-$tag.php"
 new_css=styles-consolidado.css
-python3 "$root/preparar.py" build antes release "$tag" dashboard-calendar-controls.css
+python3 "$root/preparar.py" build antes release "$tag" archivo/estilos-raiz-20261217/dashboard-calendar-controls.css
 mapfile -t js_assets < release/js-assets.txt
 for file in antes/index.php "antes/$old_view" "antes/$old_legacy" release/index.php "release/$new_view" "release/$new_legacy"; do php -l "$file"; done
 # Inventory of observed root only; a missing textual reference never authorizes deletion.

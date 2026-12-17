@@ -37,8 +37,9 @@ def copy_runtime_files() -> None:
     ]
 
     for name in names:
-        require_file(ROOT / name)
-        shutil.copy2(ROOT / name, TARGET / name)
+        source = ROOT / "archivo/estilos-raiz-20261217" / name if name.endswith(".css") else ROOT / name
+        require_file(source)
+        shutil.copy2(source, TARGET / name)
 
 
 def build_config() -> None:
@@ -517,7 +518,7 @@ def build_index() -> None:
 
     source = require_replace(
         source,
-        '<link rel="stylesheet" href="styles.css?v=20260804-3" />',
+        '<link rel="stylesheet" href="archivo/estilos-raiz-20261217/styles.css?v=20260804-3" />',
         '<link rel="stylesheet" href="styles.css?v=20260823-3" />\n'
         '  <link rel="stylesheet" href="portal-integration.css?v=20260823-3" />\n'
         '  <link rel="stylesheet" href="account-menu.css?v=20260823-2" />\n'
