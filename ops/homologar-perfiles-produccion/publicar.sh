@@ -92,15 +92,15 @@ for f in "${versioned[@]}" "$preflight";do
  cmd+="put release/$f -o $f; "
 done
 ftp "preparar recursos versionados" "$cmd"
-cmd=""
-for f in "${versioned[@]}" "$preflight";do cmd+="get $f -o verificado/$f; ";done
-ftp "comprobar recursos versionados" "$cmd"
 for f in "${versioned[@]}" "$preflight";do
- cmp "release/$f" "verificado/$f"
- if [[ "$f" == *.js ]];then
-  curl -fsS --connect-timeout 10 --max-time 40 -o "verificado/$f.https" "$origin/$f?revision=$tag"
-  cmp "release/$f" "verificado/$f.https"
- fi
+  if [[ "$f" == *.js ]];then
+    curl -fsS --connect-timeout 10 --max-time 40 \
+      -o "verificado/$f" "$origin/$f?revision=$tag"
+  else
+    ftps_transfer get "verificado/$f" "$f"
+  fi
+  cmp "release/$f" "verificado/$f"
+  echo "Verificado: $f"
 done
 case "$(http_code "$origin/dashboard-perfiles-datos-$tag.php")" in 401|403) ;; *) exit 1;;esac
 # A bounded app-only check confirms the single Entra app and six selected
@@ -148,14 +148,21 @@ if [[ "$result" != 0 ]];then
 fi
 # Stage the PHP updates in the protected directory. Read back staged bytes,
 # and compare the live originals immediately before activation.
-cmd=""; i=0
+i=0
 for f in "${replacements[@]}";do
- [[ "$f" =~ ^[A-Za-z0-9_/-]+\.php$ && "$f" != *..* && "$f" != /* ]]
- i=$((i+1))
- cmd+="put release/$f -o $backup/stage-perfiles-$tag-$i.php; get $backup/stage-perfiles-$tag-$i.php -o verificado/$f.stage; get $f -o verificado/$f.current; "
+  [[ "$f" =~ ^[A-Za-z0-9_/-]+\.php$ && "$f" != *..* && "$f" != /* ]]
+  i=$((i+1))
+  ftps_transfer put "release/$f" \
+    "$backup/stage-perfiles-$tag-$i.php"
+  ftps_transfer get "verificado/$f.stage" \
+    "$backup/stage-perfiles-$tag-$i.php"
+  cmp "release/$f" "verificado/$f.stage"
 done
-ftp "preparar y confirmar guardias de producción" "$cmd"
-for f in "${replacements[@]}";do cmp "release/$f" "verificado/$f.stage";cmp "antes/$f" "verificado/$f.current";done
+
+for f in "${replacements[@]}";do
+  ftps_transfer get "verificado/$f.current" "$f"
+  cmp "antes/$f" "verificado/$f.current"
+done
 # Activate data endpoints first and the page entry last; the originals are
 # backed up. Do not retry a non-idempotent rename sequence blindly.
 cmd=""; i=0
