@@ -1,0 +1,66 @@
+/* Dashboard Dirección — controles de la agenda diaria.
+   Alcance limitado a los cuatro controles existentes; no altera los eventos. */
+#serviciosCalendarioDiarioSection :is(
+  #agendaAnterior, #agendaFecha, #agendaSiguiente, #agendaHoy
+) {
+  box-sizing: border-box;
+  min-height: 38px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--portal-line, #e8e1d8);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--portal-brown, #3a1109);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+#serviciosCalendarioDiarioSection :is(#agendaAnterior, #agendaSiguiente, #agendaHoy) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#serviciosCalendarioDiarioSection #agendaFecha {
+  min-width: 148px;
+  max-width: 100%;
+  padding: 0 10px;
+  color: #1f2933;
+  cursor: pointer;
+}
+#serviciosCalendarioDiarioSection :is(#agendaAnterior, #agendaSiguiente):hover {
+  background: #fff9ed;
+  border-color: var(--portal-gold, #fdbb2d);
+}
+#serviciosCalendarioDiarioSection #agendaHoy {
+  background: var(--portal-brown, #3a1109);
+  border-color: var(--portal-brown, #3a1109);
+  color: #fff;
+}
+#serviciosCalendarioDiarioSection #agendaHoy:hover {
+  background: #5a2615;
+  border-color: #5a2615;
+}
+#serviciosCalendarioDiarioSection :is(
+  #agendaAnterior, #agendaFecha, #agendaSiguiente, #agendaHoy
+):focus-visible {
+  outline: 3px solid var(--portal-gold, #fdbb2d);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  #serviciosCalendarioDiarioSection :is(
+    #agendaAnterior, #agendaFecha, #agendaSiguiente, #agendaHoy
+  ) {
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #serviciosCalendarioDiarioSection :is(
+    #agendaAnterior, #agendaFecha, #agendaSiguiente, #agendaHoy
+  ) { transition: none; }
+}
