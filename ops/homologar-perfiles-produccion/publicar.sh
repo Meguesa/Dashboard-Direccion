@@ -184,8 +184,12 @@ if ! timeout --kill-after=5s 120s lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp:/
 fi
 # Single final check. If the connection drops, report uncertainty rather than
 # rollback a release which may already be active.
-cmd=""
-for f in "${replacements[@]}";do cmd+="get $f -o verificado/$f.final; ";done
-if ! ftp "confirmar una vez la activación" "$cmd";then echo "::error::Activación enviada, verificación no disponible; no revertir sin comprobar.";exit 1;fi
-for f in "${replacements[@]}";do cmp "release/$f" "verificado/$f.final";done
+for f in "${replacements[@]}";do
+  if ! ftps_transfer get "verificado/$f.final" "$f";then
+    echo "::error::Activación enviada; no se pudo verificar $f. No revertir ni repetir la publicación sin comprobar."
+    exit 1
+  fi
+  cmp "release/$f" "verificado/$f.final"
+  echo "Verificado en producción: $f"
+done
 echo "Publicación completada. Validación de usuarios en el portal pendiente."
