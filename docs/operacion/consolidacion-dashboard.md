@@ -18,12 +18,12 @@ Las vistas operativa y de ventas históricas observadas cargan, en este orden:
 El workflow existente de estilos se reutiliza. Descarga las hojas de la
 producción por FTPS, exige el mismo orden en ambas vistas y concatena su
 contenido exacto más los controles de agenda. Mantiene estilos en línea
-existentes, URLs relativas y lógica JavaScript. La hoja activa resultante
+existentes, URLs relativas y lógica de datos. La hoja activa resultante
 es `styles-consolidado.css` (en la raíz, para preservar rutas relativas
 y no sobrescribir el antiguo `styles.css` que puede tener otros lectores).
 El artefacto incluye esa misma hoja bajo el nombre `styles.css` para
 incorporarla después al repositorio como fuente canónica. No se publica
-ninguna configuración, dato, caché o código PHP en el artefacto.
+ninguna configuración, dato, caché o código PHP en el artefacto. Los dos JS públicos fusionados también se incluyen si pasan las verificaciones.
 
 La preparación por defecto no escribe vía FTP. El modo publicar requiere
 elegirlo explícitamente y ejecutarse sobre main. Primero respalda y verifica
@@ -42,7 +42,9 @@ sin inspección. Los activos viejos se conservan hasta la revisión.
 |---|---|---|
 | Estilos de todos los componentes | styles.css general | Constructor listo; adoptar nombre definitivo tras comprobar consumidores del styles.css viejo |
 | index.php y vistas normal/histórica | index.php y plantillas internas | Conservar los dos caminos y permisos; la vista histórica sigue vigente |
-| app y extensiones visuales pequeñas (tablas, reloj, refresco, calendario, histórico anual, comparativas) | app.js organizado por secciones | Candidatos; primero verificar orden de ejecución, variables globales, listeners, scripts dinámicos, caché y pruebas |
+| Tablas y recarga histórica | dashboard-tablas-refresco.js | Implementado, dos IIFE consecutivas verificadas |
+| Reloj e histórico anual | dashboard-tiempo-historico.js | Implementado, dos IIFE consecutivas verificadas |
+| app, calendario y comparativas | app.js y componentes especializados | Conservar: dependencias de ejecución, versiones de calendario distintas y comparativas inyectadas desde index.php |
 | graph y servicios directos | graph.js / lectores | Candidatos a consolidación lógica, no concatenar sin revisar dependencias y autenticación |
 | auth, roles y configuración | auth.js, config.js, autorización PHP | Separar por seguridad y responsabilidad; no mover secretos al frontend |
 | Ingresos, egresos, ventas y marketing | APIs/lectores especializados | Mantener mientras usen motores, contratos o permisos diferentes |
@@ -51,8 +53,21 @@ sin inspección. Los activos viejos se conservan hasta la revisión.
 
 Una concatenación indiscriminada de JS cambia potencialmente hoisting,
 strict mode, orden de cargas y contención de errores entre scripts.
-El primer cambio no fusiona JS ni PHP de datos. La fase siguiente necesita
-la copia vigente completa y pruebas por perfil: Dirección, Finanzas/Cobranza,
+Los cuatro auxiliares se fusionan únicamente si sus bytes coinciden con la
+fuente revisada de GitHub, las etiquetas script son clásicas y consecutivas
+en las dos vistas, y pasan validación Node. Si no coinciden, se conserva el
+JS actual y se informa el motivo; el CSS puede seguir. Se mantienen el
+orden de ejecución, los ámbitos IIFE y la separación de errores de ejecución.
+El ejercicio con los archivos reales verificó el mismo registro inicial de
+eventos y las mismas claves globales; no simula el dashboard autenticado.
+
+Los PHP de autorización, datos y listas se conservan separados: autorización
+es un requisito compartido por varias APIs, datos controla sesión, método y
+permiso de sección, listas contiene el catálogo cerrado y proyección de campos.
+Combinar estos bajo una única ruta pública introduce riesgos sin ahorro
+funcional. El cron de Excel, los motores privados y ventas-qa-private siguen
+siendo dependencias productivas. No cambiar nombres ni fusionar estos
+componentes hasta completar pruebas por perfil: Dirección, Finanzas/Cobranza,
 Comercial, Marketing y Operaciones. Verificar calendario anterior/siguiente/hoy
 y fecha manual; ventas normal/histórica, ingresos/egresos, servicios Capillas
 y Parque, marketing, comparativas, exportación, actualización de 15 minutos
@@ -69,7 +84,9 @@ y coincidencia de cifras. No usar copias raíz/preview como sustituto.
   referencias históricas; conservar hasta que el código de producción
   real esté versionado y las pruebas ya no dependan de sus rutas.
 - No crear otro workflow. El actual se transforma en el procedimiento
-  manual de preparación/publicación de estilos.
+  manual de preparación/publicación de CSS y componentes compatibles.
+- El informe incluye referencias textuales de GitHub a cada CSS/JS candidato;
+  actualizar o archivar esos consumidores antes de retirar el archivo raíz.
 - No ejecutar publicadores históricos después de la migración sin revisar
   sus supuestos sobre nombres de archivos y vistas. No sincronizar por mirror.
 

@@ -2,6 +2,7 @@
 """Consolidate only the actual styles of both production views. Fail closed."""
 import re
 import sys
+from componentes import consolidate, SOURCES
 from pathlib import Path
 
 MARKER = 'JJP_LECTURA_HOMOLOGADA_PERFILES'
@@ -103,6 +104,9 @@ def build(before,after,tag,controls):
         start,end=m.span(2)
         index=index[:start]+new+index[end:]
     after.mkdir(parents=True,exist_ok=True)
+    av,lv,js_assets,js_status = consolidate(before,after,av,lv,tag,Path.cwd())
+    write(after/'js-assets.txt',''.join(x+'\n' for x in js_assets))
+    write(after/'js-status.txt',js_status+'\n')
     write(after/'index.php',index)
     write(after/new_active,replace_styles(av,tag))
     write(after/new_legacy,replace_styles(lv,tag))
@@ -143,5 +147,6 @@ if __name__=='__main__':
     elif mode=='paths': print(*paths(read(sys.argv[2])),sep='\n')
     elif mode=='calendar': print(calendar(read(sys.argv[2])))
     elif mode=='css': print(*NAMES,sep='\n')
+    elif mode=='js': print(*SOURCES,sep='\n')
     elif mode=='build': build(Path(sys.argv[2]),Path(sys.argv[3]),sys.argv[4],read(sys.argv[5]))
     else: raise SystemExit('Modo no reconocido')
