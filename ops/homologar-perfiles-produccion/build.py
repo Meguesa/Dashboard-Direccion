@@ -3,6 +3,7 @@
 from pathlib import Path
 import json,re,sys,time,hashlib,shutil
 from homologar_perfiles import rewrite_reader,rewrite_roles,once
+from agenda_operativa import patch_agenda_helper,patch_agenda_graph,patch_agenda_app,patch_calendario
 ROOT=Path(__file__).parent
 CENTER="meguesajdjp.sharepoint.com,7d618515-ccdf-44ae-aec4-c446c915b022,deb28a80-f058-4343-87f1-e268cef2dc10"
 OPS="meguesajdjp.sharepoint.com,b4461294-66e3-4352-9b75-d3fc01444f93,5263e770-720b-46e6-bf61-1f15d57dae99"
@@ -182,6 +183,8 @@ async function jjpMarketingExcel() {
     return s
 def patch_roles(s):
     s=rewrite_roles(s)
+    s=once(s,'      agendaCapillasOperaciones: "servicios",',
+        '      agendaCapillasOperaciones: "servicios",\n      agendaOperacionesCompleta: "servicios",')
     s=once(s,"const role = obtenerRolAutorizado(claims);",'''const servidor = window.JJP_DASHBOARD_SERVER_PROFILE;
     const oid = String(claims.oid || account?.localAccountId || "").toLowerCase();
     // Same authenticated identity as the PHP Portal session; stale client claims
@@ -251,19 +254,21 @@ def build(inp,out,tag,proof_hash):
         if p.startswith("preflight"):
             s=s.replace("__PROOF_HASH__",proof_hash).replace("__EXPIRES__",str(int(time.time())+1200)).replace("__TAG__",tag)
         write(out/name,s)
-    write(out/f"graph-perfiles-{tag}.js",patch_graph(graph_old,api,mapping))
-    write(out/f"app-perfiles-{tag}.js",patch_app(app_old))
+    write(out/f"graph-perfiles-{tag}.js",patch_agenda_graph(patch_graph(graph_old,api,mapping)))
+    write(out/f"app-perfiles-{tag}.js",patch_agenda_app(patch_app(app_old)))
+    write(out/f"servicios-capillas-directos-perfiles-{tag}.js",patch_agenda_helper(helper))
+    write(out/f"dashboard-daily-calendar-perfiles-{tag}.js",patch_calendario(read(inp/by["dashboard-daily-calendar"][1])))
     write(out/f"dashboard-role-access-perfiles-{tag}.js",patch_roles(read(inp/role_old)))
     write(out/f"auth-perfiles-{tag}.js",patch_auth(read(inp/auth_old)))
     direct=read(inp/DIRECT)
     old="if (!vpPuedeLeerVentas()) {http_response_code(403); exit('Acceso no autorizado a Ventas.');}"
     if direct.count(old)!=1:raise ValueError("Guardia vista vigente no reconocida")
     direct=once(direct,old,"if(PHP_SAPI!=='cli' && realpath((string)($_SERVER['SCRIPT_FILENAME']??''))===__FILE__){http_response_code(404);exit;}\n"+guard_auth(auth)+"\n$jjpPerfil=jjp_dashboard_require_profile();")
-    # This direct entry is used by the router for every role. Pin all four previously
-    # deployed Parque assets, overriding only graph/app and the role script.
+    # This direct entry is used by the router for every role. Version the four
+    # operational assets together with role and session scripts.
     replacements={by["graph"][0]:f"graph-perfiles-{tag}.js",by["app"][0]:f"app-perfiles-{tag}.js",
-      by["servicios-capillas-directos"][0]:by["servicios-capillas-directos"][1],
-      by["dashboard-daily-calendar"][0]:by["dashboard-daily-calendar"][1],role_old:f"dashboard-role-access-perfiles-{tag}.js",auth_old:f"auth-perfiles-{tag}.js"}
+      by["servicios-capillas-directos"][0]:f"servicios-capillas-directos-perfiles-{tag}.js",
+      by["dashboard-daily-calendar"][0]:f"dashboard-daily-calendar-perfiles-{tag}.js",role_old:f"dashboard-role-access-perfiles-{tag}.js",auth_old:f"auth-perfiles-{tag}.js"}
     for old,new in replacements.items(): direct=replace_src(direct,old,new,tag)
     # Inject the server profile before *any* app script; role-aware cache key is
     # computed at script evaluation time. JSON_HEX flags protect the inline script.
@@ -287,7 +292,7 @@ def build(inp,out,tag,proof_hash):
     contract=contract_api(inp)
     write(out/contract,patch_contract(read(inp/contract),auth))
     write(out/HELPER,patch_helper(read(inp/HELPER),auth))
-    meta={"versioned":[auth,lists,api,newdirect,f"graph-perfiles-{tag}.js",f"app-perfiles-{tag}.js",f"dashboard-role-access-perfiles-{tag}.js",f"auth-perfiles-{tag}.js"],"preflight":preflight,"replace":[*FINANCES,API,contract,HELPER,"index.php"],"role_old":role_old}
+    meta={"versioned":[auth,lists,api,newdirect,f"graph-perfiles-{tag}.js",f"app-perfiles-{tag}.js",f"dashboard-role-access-perfiles-{tag}.js",f"auth-perfiles-{tag}.js",f"servicios-capillas-directos-perfiles-{tag}.js",f"dashboard-daily-calendar-perfiles-{tag}.js"],"preflight":preflight,"replace":[*FINANCES,API,contract,HELPER,"index.php"],"role_old":role_old}
     write(out/"release.json",json.dumps(meta))
     print("OK: fuentes, perfiles, entrada, y guardias validadas (estructura).")
 if __name__=="__main__":

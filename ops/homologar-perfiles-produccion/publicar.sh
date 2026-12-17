@@ -64,6 +64,7 @@ php "$root/test-dashboard-authorization.php"
 find release -name '*.php' -print0 | xargs -0 -n1 php -l
 for js in release/*.js;do node --check "$js";done
 TZ=America/Monterrey node "$root/test-frontend.js" "release/graph-perfiles-$tag.js" "release/dashboard-role-access-perfiles-$tag.js" "release/auth-perfiles-$tag.js"
+TZ=America/Monterrey node "$root/test-agenda-operativa.js" "release/servicios-capillas-directos-perfiles-$tag.js" "release/graph-perfiles-$tag.js" "release/app-perfiles-$tag.js" "release/dashboard-daily-calendar-perfiles-$tag.js"
 python3 - <<'PY2'
 import json
 from pathlib import Path
@@ -75,7 +76,7 @@ PY2
 mapfile -t versioned < release/versioned.txt
 mapfile -t replacements < release/replace.txt
 preflight="$(cat release/preflight.txt)"
-[[ "${#versioned[@]}" == 8 && "${#replacements[@]}" == 6 && "$preflight" == "dashboard-perfiles-preflight-$tag.php" ]]
+[[ "${#versioned[@]}" == 10 && "${#replacements[@]}" == 6 && "$preflight" == "dashboard-perfiles-preflight-$tag.php" ]]
 # Preserve exact previous files, including guardias and actual active javascript.
 archive="perfiles-previos-$tag.tar.gz"
 (cd antes && sha256sum "${replacements[@]}" ventas-dashboard-directo-20261210.php "${activos[@]}" > manifest.sha256 &&
