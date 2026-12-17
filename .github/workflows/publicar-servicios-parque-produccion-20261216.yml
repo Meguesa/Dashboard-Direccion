@@ -1,9 +1,6 @@
 name: Publicar servicios Parque directos en produccion
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'ops/servicios-parque-produccion/activar-20261216.txt'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
