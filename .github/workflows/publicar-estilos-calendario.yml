@@ -1,0 +1,32 @@
+name: Publicar estilos del calendario diario
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Validar publicacion de estilos
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ops/estilos-calendario/preparar.py
+          python3 ops/estilos-calendario/preparar.py test
+          bash -n ops/estilos-calendario/publicar.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Respaldar y publicar estilos
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/estilos-calendario/publicar.sh
