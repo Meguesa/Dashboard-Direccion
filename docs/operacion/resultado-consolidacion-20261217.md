@@ -33,3 +33,14 @@ Tercer lote: generaciones 50075668476-1, 50077438970-1, 50084069661-1, tras comp
 Los CSS históricos de raíz siguen referenciados por herramientas, vistas snapshot o workflows archivados. El CSS de controles es insumo del constructor histórico. El archivo exacto activo se versiona como `styles-consolidado.css`, con el nombre que usa actualmente cPanel; no se sustituye todavía `styles.css` porque lo usa index.html histórico y otros constructores. Las siete hojas raíz históricas se trasladaron a `archivo/estilos-raiz-20261217/`, conservando sus blobs exactos, y se ajustaron el enlace del índice legado, el constructor legado y el insumo del procedimiento de migración. La raíz queda con `styles-consolidado.css` únicamente. Las hojas de los snapshots de preview se conservan donde están porque forman parte de sus versiones y pruebas. No sincronizar por mirror.
 
 Pendiente: comprobar visualmente controles de agenda (anterior, fecha, siguiente y hoy), datos por perfil, ventas normal/histórica y refresco. El éxito del job no certifica la equivalencia visual ni funcional autenticada.
+
+
+## Verificación de limpieza cPanel (17/12/2026)
+
+Inventario observado en File Manager después de los lotes: **50 elementos** en `/dashboard/`, frente a 174 antes del despliegue. Se añadieron tres nuevos activos durante el despliegue; por tanto, 127 entradas originales ya no están en la carpeta (reducción neta de 124, 71,3%). No se verificó si cada entrada está en cuarentena o eliminada definitivamente. En la raíz del portal ya no aparecen `dashboard-egresos-preview`, `dashboard-excel-preview` ni `piloto-ingresos`. El acceso principal de index.php del repositorio Portal-Interno-JJP apunta a /dashboard/.
+
+Cron Jobs observado: dos tareas, `/home/juanpab1/bi-ingresos-privado/dashboard_excel_cron.php` cada 15 minutos y `dashboard/ventas-qa-private/ejercicios-anuales/cron-ventas-anuales.php` a los minutos 5, 20, 35 y 50. No se cambiaron las tareas. Preservar ambos árboles privados.
+
+La única hoja CSS en la raíz de dashboard sigue siendo `styles-consolidado.css`. Las dos carpetas de respaldo `respaldo-comparativas-49329362951-1` y `respaldo-parque-directo-49902094486-1` siguen presentes, así como `tools/`. Conservar los respaldos completos; pueden trasladarse fuera de public_html después de comprobar recuperación y actualizar sus rutas documentadas. No eliminar `tools/` sin inspeccionar su contenido.
+
+La comprobación autenticada posterior a todos los retiros (cifras, perfiles, calendario, comparativas y ejecución siguiente de cron) sigue pendiente de confirmación. JS y PHP vigentes aún no son copia canónica completa de GitHub; sólo se consolidó y sincronizó CSS. No ejecutar nuevamente el workflow de migración ni sincronizar el repositorio por mirror.
