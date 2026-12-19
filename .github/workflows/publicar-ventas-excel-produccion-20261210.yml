@@ -1,0 +1,218 @@
+name: Publicar Ventas Excel producción con protección histórica
+on:
+  push:
+    branches: [release/ventas-excel-produccion-20261210]
+    paths:
+      - 'ops/publicar-ventas-excel-prod-20261210.txt'
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dashboard-direccion
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Verificar permiso de servidor y preparar compilador
+        run: |
+          set -euo pipefail
+          php -l release/ventas-produccion/ventas-acceso.php
+          php tests/test_ventas_produccion_acceso.php
+          python -m py_compile tools/build_ventas_produccion.py tools/build_ventas_qa_v5.py
+          node tests/test_servicios_capillas_mensuales.js
+          node tests/test_ventas_modalidad_dashboard.js
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Descargar activos productivos y QA reales; construir y probar
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p antes verificado paquete
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            cls -1 > verificado/nombres.txt;
+            cls -1 ventas-qa-private > verificado/privado.txt;
+            get index.php -o antes/index.php;
+            get app-modalidad-ventas-capillas-20261210-v1.js -o antes/app-modalidad-ventas-capillas-20261210-v1.js;
+            get graph-servicios-capillas-mensual-20261203-v1.js -o antes/graph-servicios-capillas-mensual-20261203-v1.js;
+            get dashboard-yoy-comparison-capillas-20261203-v1.js -o antes/dashboard-yoy-comparison-capillas-20261203-v1.js;
+            get ventas-dashboard-qa-v5.php -o antes/ventas-dashboard-qa-v5.php;
+            get ventas-qa-v5-app.js -o antes/ventas-qa-v5-app.js;
+            get ventas-qa-v5-graph.js -o antes/ventas-qa-v5-graph.js;
+            get ventas-qa-v5-yoy.js -o antes/ventas-qa-v5-yoy.js;
+            get ventas-qa-v5.js -o antes/ventas-qa-v5.js;
+            get ventas-excel.php -o antes/ventas-excel.php;
+            get ejercicios-anuales-qa.php -o antes/ejercicios-anuales-qa.php;
+            get ventas-qa-private/ventas_engine.php -o antes/ventas_engine.php;
+            get ventas-qa-private/ejercicios-anuales/motor-ejercicios.php -o antes/motor-ejercicios.php;
+            get ventas-qa-private/.htaccess -o antes/htaccess;
+            bye;
+          "
+          for f in antes/*; do test -s "$f"; done
+          grep -Eiq '^[[:space:]]*Require[[:space:]]+all[[:space:]]+denied' antes/htaccess
+          grep -Fq '20261118-presupuestos-ui-historico-qa-1' antes/ventas_engine.php
+          grep -Fq '20261210-ejercicios-2027-1' antes/motor-ejercicios.php
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/ventas-qa-private/ventas_engine.php)"
+          test "$code" = 403
+          sha256sum antes/* > antes.sha256
+          python tools/build_ventas_produccion.py antes paquete
+          sha256sum -c antes.sha256
+          (cd paquete && sha256sum -c manifest.sha256)
+          node tests/test_ventas_qa_v5.cjs paquete/qa-verified
+          for f in paquete/*.js; do node --check "$f"; done
+          for f in paquete/*.php; do php -l "$f"; done
+          cmp antes/index.php paquete/index-ventas-legado-20261210.php
+          grep -Fq 'function obtenerVentasSharePoint(mesesFiltro = [])' paquete/ventas-excel-prod-20261210-graph.js
+          ! grep -Fq 'CONFIG.sharepoint.lists.ventas.listId' paquete/ventas-excel-prod-20261210-graph.js
+          for f in ventas-excel-prod-20261210.php ventas-anuales-prod-20261210.php; do
+            grep -Fq 'vpPuedeLeerVentas()' "paquete/$f"
+            grep -Fq 'METODO_NO_PERMITIDO' "paquete/$f"
+            ! grep -Fq 'veRun(' "paquete/$f"
+            ! grep -Fq 'jaRun(' "paquete/$f"
+          done
+          for f in paquete/*; do
+            test -f "$f" || continue
+            n="$(basename "$f")"
+            case "$n" in index.php|manifest.sha256) continue;; esac
+            if grep -Fxq "$n" verificado/nombres.txt || grep -Fxq "./$n" verificado/nombres.txt || grep -Eq "(^|/)$n$" verificado/privado.txt; then
+              echo "::error::Existe activo $n. No sobrescribir."; exit 1
+            fi
+          done
+      - name: Respaldo previo de producción y huellas de lanzamiento
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-ventas-excel-prod-${{ github.run_id }}
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            antes/index.php
+            antes/app-modalidad-ventas-capillas-20261210-v1.js
+            antes/graph-servicios-capillas-mensual-20261203-v1.js
+            antes/dashboard-yoy-comparison-capillas-20261203-v1.js
+            antes.sha256
+            paquete/manifest.sha256
+      - name: Subir activos nuevos, conservar index vigente y comprobar bytes
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+            set cmd:fail-exit yes;
+            set ftp:passive-mode true;
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ftp:ssl-auth TLS;
+            set ssl:verify-certificate yes;
+            set ssl:check-hostname yes;
+            set net:timeout 25;
+            set net:max-retries 3;
+            put paquete/ventas-prod-acceso-20261210.php -o ventas-qa-private/ventas-prod-acceso-20261210.php;
+            get ventas-qa-private/ventas-prod-acceso-20261210.php -o verificado/ventas-prod-acceso-20261210.php;
+            put paquete/index-ventas-legado-20261210.php -o index-ventas-legado-20261210.php;
+            get index-ventas-legado-20261210.php -o verificado/index-ventas-legado-20261210.php;
+            put paquete/ventas-excel-prod-20261210-app.js -o ventas-excel-prod-20261210-app.js;
+            get ventas-excel-prod-20261210-app.js -o verificado/ventas-excel-prod-20261210-app.js;
+            put paquete/ventas-excel-prod-20261210-graph.js -o ventas-excel-prod-20261210-graph.js;
+            get ventas-excel-prod-20261210-graph.js -o verificado/ventas-excel-prod-20261210-graph.js;
+            put paquete/ventas-excel-prod-20261210-yoy.js -o ventas-excel-prod-20261210-yoy.js;
+            get ventas-excel-prod-20261210-yoy.js -o verificado/ventas-excel-prod-20261210-yoy.js;
+            put paquete/ventas-excel-prod-20261210.js -o ventas-excel-prod-20261210.js;
+            get ventas-excel-prod-20261210.js -o verificado/ventas-excel-prod-20261210.js;
+            put paquete/ventas-excel-prod-20261210.php -o ventas-excel-prod-20261210.php;
+            get ventas-excel-prod-20261210.php -o verificado/ventas-excel-prod-20261210.php;
+            put paquete/ventas-anuales-prod-20261210.php -o ventas-anuales-prod-20261210.php;
+            get ventas-anuales-prod-20261210.php -o verificado/ventas-anuales-prod-20261210.php;
+            put paquete/ventas-dashboard-directo-20261210.php -o ventas-dashboard-directo-20261210.php;
+            get ventas-dashboard-directo-20261210.php -o verificado/ventas-dashboard-directo-20261210.php;
+            get index.php -o verificado/index-antes.php;
+            bye;
+          "
+          for f in paquete/*; do
+            test -f "$f" || continue
+            n="$(basename "$f")"
+            case "$n" in index.php|manifest.sha256) continue;; esac
+            cmp "$f" "verificado/$n"
+          done
+          cmp antes/index.php verificado/index-antes.php
+      - name: Comprobar autenticación antes de activar
+        run: |
+          set -euo pipefail
+          for route in 'ventas-excel-prod-20261210.php?modo=manifest' 'ventas-anuales-prod-20261210.php?modo=manifest&anio=2027' 'ventas-dashboard-directo-20261210.php' 'index-ventas-legado-20261210.php'; do
+            code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$route")"
+            case "$code" in 302|303|401|403) ;; *) echo "::error::Ruta nueva sin autenticación acreditada ($code)"; exit 1;; esac
+          done
+          code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' https://portal.juanpablo.com.mx/dashboard/ventas-qa-private/ventas-prod-acceso-20261210.php)"
+          test "$code" = 403
+      - name: Activar index atómicamente, verificar y restaurar si falla
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ftp() {
+            lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "ftp://$FTP_SERVER:21" -e "
+              set cmd:fail-exit yes;
+              set ftp:passive-mode true;
+              set ftp:ssl-force true;
+              set ftp:ssl-protect-data true;
+              set ftp:ssl-auth TLS;
+              set ssl:verify-certificate yes;
+              set ssl:check-hostname yes;
+              set net:timeout 25;
+              set net:max-retries 3;
+              $1;
+              bye;
+            "
+          }
+          ftp "get index.php -o verificado/index-justo-antes.php"
+          cmp antes/index.php verificado/index-justo-antes.php
+          rollback() {
+            echo "::error::Error después de activación; restaurar index anterior."
+            ftp "put antes/index.php -o index-restaurar-$RUN_ID.php; mv index-restaurar-$RUN_ID.php index.php; get index.php -o verificado/index-restaurado.php"
+            cmp antes/index.php verificado/index-restaurado.php
+          }
+          ftp "put paquete/index.php -o index-activar-$RUN_ID.php"
+          if ! ftp "mv index-activar-$RUN_ID.php index.php; get index.php -o verificado/index-final.php"; then
+            rollback; exit 1
+          fi
+          if ! cmp paquete/index.php verificado/index-final.php; then rollback; exit 1; fi
+          for route in '' '?historico=1'; do
+            code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "https://portal.juanpablo.com.mx/dashboard/$route")" || { rollback; exit 1; }
+            case "$code" in 302|303|401|403) ;; *) rollback; exit 1;; esac
+          done
+          ftp "get app-modalidad-ventas-capillas-20261210-v1.js -o verificado/app-anterior.js; get graph-servicios-capillas-mensual-20261203-v1.js -o verificado/graph-anterior.js; get dashboard-yoy-comparison-capillas-20261203-v1.js -o verificado/yoy-anterior.js; get ventas-qa-private/ventas_engine.php -o verificado/motor-2026.php; get ventas-qa-private/ejercicios-anuales/motor-ejercicios.php -o verificado/motor-anual.php"
+          cmp antes/app-modalidad-ventas-capillas-20261210-v1.js verificado/app-anterior.js
+          cmp antes/graph-servicios-capillas-mensual-20261203-v1.js verificado/graph-anterior.js
+          cmp antes/dashboard-yoy-comparison-capillas-20261203-v1.js verificado/yoy-anterior.js
+          cmp antes/ventas_engine.php verificado/motor-2026.php
+          cmp antes/motor-ejercicios.php verificado/motor-anual.php
+          echo 'Corte de Ventas a Excel activado en URL productiva para perfiles comerciales confirmados. El index anterior y sus activos se conservan; histórico BI por ruta explícita. Validación autenticada pendiente. Sin cambios en motores, cron, Excel ni Power Automate.' >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,1 @@
+Quitar todo el bloque de diagnóstico que se muestra encima de la cabecera del Dashboard de producción, según solicitud de Gabriel. No sustituirlo por otro aviso. Conservar el resto de los archivos, la información, los permisos y la ruta histórica. Verificar bytes y respaldo.
