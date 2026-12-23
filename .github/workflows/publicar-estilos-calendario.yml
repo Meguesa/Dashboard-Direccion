@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: Preparar inventario, publicar estilos, Marketing, fechas KPI diagnosticar, instalar ciclo Excel o corregir límite de Ingresos
+        description: Preparar inventario, publicar estilos, Marketing, fechas KPI diagnosticar, instalar ciclo Excel o corregir lectura de Ingresos
         required: true
         type: choice
         default: preparar
@@ -15,6 +15,7 @@ on:
           - diagnosticar-ciclo-excel
           - publicar-ciclo-unificado
           - publicar-limite-ingresos
+          - publicar-estabilidad-ingresos
 permissions:
   contents: read
 concurrency:
@@ -22,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publicar:
-    if: inputs.modo != 'publicar-marketing' && inputs.modo != 'publicar-fechas-kpi' && inputs.modo != 'diagnosticar-ciclo-excel' && inputs.modo != 'publicar-ciclo-unificado' && inputs.modo != 'publicar-limite-ingresos'
+    if: inputs.modo != 'publicar-marketing' && inputs.modo != 'publicar-fechas-kpi' && inputs.modo != 'diagnosticar-ciclo-excel' && inputs.modo != 'publicar-ciclo-unificado' && inputs.modo != 'publicar-limite-ingresos' && inputs.modo != 'publicar-estabilidad-ingresos'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -200,3 +201,30 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: bash ops/ingresos-limite-produccion/publicar.sh
+
+  estabilidad-ingresos:
+    if: inputs.modo == 'publicar-estabilidad-ingresos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: zip
+          coverage: none
+      - name: Validar estabilidad de copia y auditoría
+        run: |
+          set -euo pipefail
+          php -l cpanel-preview-20261105/private-code/ingresos_engine.php
+          php -l ops/ingresos-estabilidad-produccion/install.template.php
+          python3 ops/ingresos-estabilidad-produccion/test.py
+          bash -n ops/ingresos-estabilidad-produccion/publicar.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar solo corrección de lectura de Ingresos
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/ingresos-estabilidad-produccion/publicar.sh

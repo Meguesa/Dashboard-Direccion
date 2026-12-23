@@ -166,41 +166,64 @@ function hsSources(string $token):array {
 }
 function hsCacheName(string $month):string {if(!preg_match('/^20\d\d-(0[1-9]|1[0-2])$/D',$month))throw new RuntimeException('Mes inválido.');return 'cache_excel_ingresos_'.$month.'.json';}
 function hsProcess(string $month,array $source,string $token,bool $force=false):array {
-    $cache=hsRead(hsCacheName($month));$old=hsRead('historico_estado.json')['meses'][$month]??[];
-    // Reprocesar de forma gradual las caches anteriores que no guardaban
-    // las filas de metas junto a los ingresos. El cron ya limita lotes;
-    // no cambia el contenido del libro ni la cadencia de 15 minutos.
-    $caratulaEnSnapshot=is_array($cache['auditoria']['filasMetaCaratula']??null)
-        && count($cache['auditoria']['filasMetaCaratula'])>=3;
+    $cache=hsRead(hsCacheName($month));
     if($month==='2025-12'&&!empty($cache)&&($cache['reglasVersion']??0)<HS_RULES){rename(HS_DIR.'/'.hsCacheName($month),HS_DIR.'/cuarentena_redondeo_2025-12_'.gmdate('YmdHis').'.json');$cache=[];}
-    $meta=hsGraph('/items/'.rawurlencode($source['id']),$token);$etag=(string)($meta['eTag']??'');if(!$etag)throw new RuntimeException('eTag ausente.');
-    $state=['excelDescargado'=>false,'lectorVersion'=>HS_BUILD,'reglasVersion'=>HS_RULES,'mes'=>$month,'excel'=>['nombre'=>$source['nombre'],'id'=>$source['id'],'etag'=>$etag,'tamanoBytes'=>(int)($meta['size']??0),'fechaModificacion'=>$meta['lastModifiedDateTime']??null],'verificadoUTC'=>hsNow()];
-    if(!$force&&$caratulaEnSnapshot&&empty($old['nuevaVersionPendiente'])&&($old['reglasVersion']??0)===HS_RULES&&($old['excel']['etag']??'')===$etag&&isset($old['auditoria']))return array_merge($old,$state,['excel'=>array_merge($cache['excel']??[],$old['excel']??[],$state['excel'])]);
-    if(!$force&&$caratulaEnSnapshot&&($cache['reglasVersion']??0)===HS_RULES&&($cache['excel']['etag']??'')===$etag&&($cache['auditoria']['validado']??false))return array_merge($state,['excel'=>array_merge($cache['excel']??[],$state['excel']),'estado'=>'validado','cacheDisponible'=>true,'generadoUTC'=>$cache['generadoUTC'],'auditoria'=>$cache['auditoria']]);
-    $download=hsSnapshotDownload(JJP_COBRANZA_DRIVE_ID,$meta,$token);$tmp=$download['temporal'];
-    try{$state['excelDescargado']=true;$state['excel']['versionLeida']=$download['version'];$state['excel']['metodoLectura']=$download['metodo'];$state['excel']['fechaDatosUTC']=$download['fechaDatosUTC'];$state['excel']['sha256']=$download['sha256'];$state['excel']['tamanoBytes']=$download['tamanoBytes'];
-        // Una versión de respaldo nunca sustituye una caché vigente ya validada.
-        if($download['metodo']==='version_guardada_tras_reintentos'&&!empty($cache['auditoria']['validado'])){
-            return array_merge($old,$state,['excel'=>$cache['excel'],'excelObservado'=>$state['excel'],'auditoria'=>$cache['auditoria'],'cacheDisponible'=>true,'estado'=>'ultima_validada_con_error','generadoUTC'=>$cache['generadoUTC'],'nuevaVersionPendiente'=>true,'error'=>'La lectura actual no estuvo disponible; se conserva la última caché validada.']);
-        }
-        $a=hsAudit($tmp,$month);$after=hsGraph('/items/'.rawurlencode($source['id']).'?$select=id,eTag,cTag',$token);
-        $state['nuevaVersionPendiente']=!empty($download['nuevaVersionPendiente'])||($after['eTag']??null)!==$etag;$state['excel']['etagObservadoFinal']=$after['eTag']??null;
-        // Un cambio entre la metadata inicial y la descarga hace que los
-        // movimientos y la caratula ya no tengan version inequivoca.
-        // Conservar el ultimo snapshot auditado; reintentar el siguiente cron.
-        if($state['nuevaVersionPendiente']){
-            $ultimaValida=($cache['auditoria']['validado']??false)===true;
-            $state['estado']=$ultimaValida?'ultima_validada_con_actualizacion_pendiente':'no_disponible';
-            $state['cacheDisponible']=$ultimaValida;
-            $state['generadoUTC']=$cache['generadoUTC']??null;
-            $state['auditoria']=$ultimaValida?$cache['auditoria']:['validado'=>false,'errores'=>['Excel modificado durante la lectura']];
+    $item='/items/'.rawurlencode($source['id']);
+    $started=microtime(true);
+    // Two attempts at most, and only start the second early enough to leave
+    // time for the rest of the existing 180-second income worker.
+    for($attempt=0;$attempt<2;$attempt++){
+        $meta=hsGraph($item,$token);$etag=(string)($meta['eTag']??'');if(!$etag)throw new RuntimeException('eTag ausente.');
+        $state=['excelDescargado'=>false,'lectorVersion'=>HS_BUILD,'reglasVersion'=>HS_RULES,'mes'=>$month,'excel'=>['nombre'=>$source['nombre'],'id'=>$source['id'],'etag'=>$etag,'tamanoBytes'=>(int)($meta['size']??0),'fechaModificacion'=>$meta['lastModifiedDateTime']??null],'verificadoUTC'=>hsNow()];
+        $cacheValida=($cache['auditoria']['validado']??false)===true;
+        $caratulaEnSnapshot=is_array($cache['auditoria']['filasMetaCaratula']??null)&&count($cache['auditoria']['filasMetaCaratula'])>=3;
+        if(!$force&&$cacheValida&&$caratulaEnSnapshot&&($cache['reglasVersion']??0)===HS_RULES&&($cache['excel']['etag']??'')===$etag)
+            return array_merge($state,['excel'=>array_merge($cache['excel'],$state['excel']),'estado'=>'validado','cacheDisponible'=>true,'generadoUTC'=>$cache['generadoUTC'],'auditoria'=>$cache['auditoria'],'nuevaVersionPendiente'=>false]);
+        $download=hsSnapshotDownload(JJP_COBRANZA_DRIVE_ID,$meta,$token);$tmp=$download['temporal'];
+        try{
+            $state['excelDescargado']=true;$state['excel']['versionLeida']=$download['version'];$state['excel']['metodoLectura']=$download['metodo'];$state['excel']['fechaDatosUTC']=$download['fechaDatosUTC'];$state['excel']['sha256']=$download['sha256'];$state['excel']['tamanoBytes']=$download['tamanoBytes'];
+            // Bind the private ZIP to its original eTag immediately after
+            // acquisition, BEFORE the expensive local accounting audit.
+            $copied=hsGraph($item.'?$select=id,eTag,cTag',$token);
+            $copiedTag=(string)($copied['eTag']??'');if(!$copiedTag)throw new RuntimeException('eTag ausente después de copiar.');
+            $stable=$download['metodo']==='contenido_actual_guardado'&&empty($download['nuevaVersionPendiente'])&&$copiedTag===$etag;
+            if(!$stable){
+                // Never attribute a fallback or a changing download to this eTag.
+                if($attempt===0&&microtime(true)-$started<45){sleep(2);continue;}
+                $state['estado']=$cacheValida?'ultima_validada_con_actualizacion_pendiente':'no_disponible';
+                $state['cacheDisponible']=$cacheValida;$state['nuevaVersionPendiente']=true;
+                $state['generadoUTC']=$cache['generadoUTC']??null;
+                $state['auditoria']=$cacheValida?$cache['auditoria']:['validado'=>false,'errores'=>['Excel modificado durante la lectura']];
+                $state['error']='Excel modificado durante la lectura o versión actual no disponible.';
+                $state['ultimoIntentoUTC']=hsNow();
+                $state['excel']['etagObservadoFinal']=$copiedTag;
+                return $state;
+            }
+            $verified=hsNow();
+            $a=hsAudit($tmp,$month);$end=hsGraph($item.'?$select=id,eTag,cTag',$token);
+            $endTag=(string)($end['eTag']??'');if(!$endTag)throw new RuntimeException('eTag ausente después de auditar.');
+            $pending=$endTag!==$etag;
+            $state['nuevaVersionPendiente']=$pending;$state['excel']['etagObservadoFinal']=$endTag;
+            $mov=$a['movimientos'];unset($a['movimientos']);$state['auditoria']=$a;$state['cacheDisponible']=($a['validado']||$cacheValida);
+            if($a['validado']){
+                // Audit is performed exclusively on the immutable local ZIP.
+                // A later autosave cannot invalidate this coherent snapshot.
+                // Keep its own eTag and timestamp, never claim the newer eTag.
+                $state['verificadoUTC']=$verified;$state['generadoUTC']=hsNow();
+                $state['estado']=$pending?'ultima_validada_con_actualizacion_pendiente':'validado';
+                $snapshot=['version'=>2,'build'=>HS_BUILD,'reglasVersion'=>HS_RULES,'mes'=>$month,'generadoUTC'=>$state['generadoUTC'],'verificadoUTC'=>$verified,'excel'=>$state['excel'],'auditoria'=>$a,'movimientos'=>$mov];
+                hsWrite(hsCacheName($month),$snapshot);
+                $cache=$snapshot;
+                if($pending&&$attempt===0&&microtime(true)-$started<45){sleep(2);continue;}
+                if($pending){$state['error']='Excel modificado durante la lectura: existe una versión posterior a la copia auditada.';$state['ultimoIntentoUTC']=hsNow();}
+            }else{
+                if($pending&&$attempt===0&&microtime(true)-$started<45){sleep(2);continue;}
+                $state['estado']=$state['cacheDisponible']?'ultima_validada_con_incidencia':'no_disponible';$state['generadoUTC']=$cache['generadoUTC']??null;
+            }
             return $state;
-        }
-        $mov=$a['movimientos'];unset($a['movimientos']);$state['auditoria']=$a;$state['cacheDisponible']=($a['validado']||!empty($cache['auditoria']['validado']));
-        if($a['validado']){$state['estado']='validado';$state['generadoUTC']=hsNow();$snapshot=['version'=>2,'build'=>HS_BUILD,'reglasVersion'=>HS_RULES,'mes'=>$month,'generadoUTC'=>$state['generadoUTC'],'verificadoUTC'=>hsNow(),'excel'=>$state['excel'],'auditoria'=>$a,'movimientos'=>$mov];hsWrite(hsCacheName($month),$snapshot);}
-        else{$state['estado']=$state['cacheDisponible']?'ultima_validada_con_incidencia':'no_disponible';$state['generadoUTC']=$cache['generadoUTC']??null;}
-        return $state;
-    }finally{@unlink($tmp);}
+        }finally{@unlink($tmp);}
+    }
+    throw new RuntimeException('Excel modificado durante la lectura.');
 }
 
 function hsLog(array $r):void {
