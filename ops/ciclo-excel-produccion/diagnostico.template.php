@@ -58,8 +58,14 @@ function jjpDiagFlag(mixed $s):string {
 }
 function jjpDiagCategory(mixed $s):?string{
     if(!is_string($s)||$s==='')return null;
+    if(preg_match('/\bHTTP\s+([1-5][0-9]{2}|0)\b/i',$s,$match))return 'HTTP_'.$match[1];
     $s=strtolower($s);
     foreach([
+        'COPIA_INCOMPLETA_O_LIMITE'=>['copia incompleta o fuera de límite','tamaño de versión incompleto','descarga actual incompleta','descarga de versión incompleta'],
+        'EXCEL_NO_INTEGRO'=>['excel íntegro','zip válido','xml inválido','xml incompleto'],
+        'METADATA_INVALIDA'=>['etag ausente','metadata inválida','respuesta inesperada'],
+        'PHP_FUNCION_NO_DISPONIBLE'=>['call to undefined function','class not found'],
+        'PHP_TIPO'=>['must be of type','cannot access offset','unsupported operand'],
         'VERSION_ACTUAL_NO_DISPONIBLE'=>['version_actual_no_disponible','versión actual','lectura actual','version guardada','versión guardada'],
         'CAMBIO_DURANTE_LECTURA'=>['durante la lectura','modificado durante','cambio de versión'],
         'AUTORIZACION'=>['403','401','accessdenied','forbidden','permiso','unauthorized'],
@@ -130,7 +136,20 @@ try{
         if(str_contains($financialLog,'"marketing":"'.$v.'"'))$events[]=$v;
     if(str_contains($financialLog,'Marketing: no se pudo iniciar lectura privada.'))$events[]='CLI_NO_INICIADO';
     if(str_contains($financialLog,'Marketing: consulta no certificada'))$events[]='CLI_NO_CERTIFICADO';
-    $result+=['periodo'=>$month,'servidorUTC'=>gmdate('c'),
+    $receipt=jjpDiagReadState(P.'/ciclo_excel_estado.json');
+    $unified=null;
+    if(($receipt['schema']??null)==='JJP_CICLO_EXCEL_V1'){
+        $sources=[];
+        foreach(['ingresos','egresos','marketing','ventas'] as $area){
+            $r=$receipt['fuentes'][$area]??[];
+            $code=$r['incidencia']??null;
+            $sources[$area]=['ok'=>($r['ok']??null)===true,'verificadoUTC'=>jjpDiagStamp($r['verificadoUTC']??null),
+                'incidencia'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null];
+        }
+        $unified=['inicioUTC'=>jjpDiagStamp($receipt['inicioUTC']??null),'finUTC'=>jjpDiagStamp($receipt['finUTC']??null),
+            'completo'=>($receipt['completo']??null)===true,'fuentes'=>$sources];
+    }
+    $result+=['periodo'=>$month,'servidorUTC'=>gmdate('c'),'cicloUnificado'=>$unified,
         'ingresos'=>$income,
         'ultimosCiclosIngresos'=>array_slice($cycles,-4),
         'egresos'=>$expense,
