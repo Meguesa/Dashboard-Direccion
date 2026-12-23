@@ -130,6 +130,11 @@ function hsRemoteJson(string $drive,string $path,string $token):array {
     if($r['status']!==200)throw new RuntimeException('Respuesta inesperada de Microsoft Graph.');$d=json_decode((string)$r['body'],true,512,JSON_THROW_ON_ERROR);if(!is_array($d))throw new RuntimeException('Metadata inválida.');return $d;
 }
 function hsSnapshotDownload(string $drive,array $meta,string $token):array {
+    // Cobranza has monthly originals larger than 60 MB; retain the prior
+    // cap for every other drive and all existing integrity checks.
+    $maxBytes=$drive===JJP_COBRANZA_DRIVE_ID?120000000:JJP_MAX_XLSX_BYTES;
+    if($drive===JJP_COBRANZA_DRIVE_ID&&(int)($meta['size']??0)>$maxBytes)
+        throw new RuntimeException('Copia incompleta o fuera de límite.');
     $tmp=tempnam(HS_DIR,'original_guardado_');if($tmp===false)throw new RuntimeException('No se pudo crear copia temporal privada.');chmod($tmp,0600);
     try{
         $url=(string)($meta['@microsoft.graph.downloadUrl']??'');$version=null;$versionError=null;$date=$meta['lastModifiedDateTime']??null;$method='contenido_actual_guardado';$changed=false;
@@ -142,7 +147,7 @@ function hsSnapshotDownload(string $drive,array $meta,string $token):array {
             if($r['status']!==200)throw new RuntimeException('Descarga de versión incompleta.');$date=$version['lastModifiedDateTime']??$date;$method='version_guardada_tras_reintentos';$changed=true;
         }
         clearstatcache(true,$tmp);$bytes=filesize($tmp);$length=$r['headers']['content-length']??null;
-        if(!$bytes||$bytes>JJP_MAX_XLSX_BYTES||($length!==null&&ctype_digit($length)&&(int)$length!==$bytes))throw new RuntimeException('Copia incompleta o fuera de límite.');
+        if(!$bytes||$bytes>$maxBytes||($length!==null&&ctype_digit($length)&&(int)$length!==$bytes))throw new RuntimeException('Copia incompleta o fuera de límite.');
         if($version!==null&&isset($version['size'])&&(int)$version['size']!==$bytes)throw new RuntimeException('Tamaño de versión incompleto.');
         $changed=$changed||$bytes!==(int)($meta['size']??0);$test=new ZipArchive();if($test->open($tmp,ZipArchive::CHECKCONS)!==true)throw new RuntimeException('La copia recibida no es un Excel íntegro.');$test->close();
         return ['temporal'=>$tmp,'metodo'=>$method,'version'=>$version['id']??null,'fechaDatosUTC'=>$date,'tamanoBytes'=>$bytes,'sha256'=>hash_file('sha256',$tmp),'reintentos'=>$r['intentos']-1,'avisoVersion'=>$versionError,'nuevaVersionPendiente'=>$changed];
