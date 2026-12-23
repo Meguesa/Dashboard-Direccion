@@ -1,0 +1,13 @@
+// JJP_MARKETING_CRON_V1: run after the original financial tasks, even on failure.
+register_shutdown_function(static function (): void {
+    try {
+        $runner=__DIR__.'/excel-unificado-qa/marketing-cron.php';
+        if (!is_file($runner) || !function_exists('proc_open')) throw new RuntimeException('MARKETING_CLI_NO_DISPONIBLE');
+        $proc=proc_open([PHP_BINARY,$runner],[0=>['file','/dev/null','r'],1=>STDOUT,2=>STDERR],$pipes,__DIR__);
+        if (!is_resource($proc)) throw new RuntimeException('MARKETING_CLI_NO_DISPONIBLE');
+        $status=proc_close($proc);
+        if ($status!==0) error_log('Marketing: consulta no certificada; revisar cron_excel.log');
+    } catch (Throwable $e) {
+        error_log('Marketing: no se pudo iniciar lectura privada.');
+    }
+});

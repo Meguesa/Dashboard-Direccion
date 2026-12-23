@@ -3,13 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: Preparar sin escrituras o publicar estilos y componentes compatibles
+        description: Preparar inventario, publicar estilos o publicar Marketing
         required: true
         type: choice
         default: preparar
         options:
           - preparar
           - publicar
+          - publicar-marketing
 permissions:
   contents: read
 concurrency:
@@ -17,6 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publicar:
+    if: inputs.modo != 'publicar-marketing'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -49,3 +51,37 @@ jobs:
           path: informe/
           if-no-files-found: ignore
           retention-days: 7
+
+  marketing:
+    if: inputs.modo == 'publicar-marketing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar fuentes Marketing (sin publicar)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ops/marketing-kpi-produccion
+          php -l marketing-cron.php
+          php -l marketing-kpi.php
+          php test-kpi.php
+          node --check marketing-kpi.js
+          node test-kpi.cjs
+          python3 build.py test
+          bash -n publicar.sh
+      - name: Instalar FTPS
+        run: sudo apt-get update -qq && sudo apt-get install -y lftp
+      - name: Publicar únicamente Marketing en producción
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: bash ops/marketing-kpi-produccion/publicar.sh
