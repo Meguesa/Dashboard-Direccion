@@ -39,16 +39,32 @@ uploaded=1
 ftp "publicar diagnóstico temporal" "put diagnostico/probe.php -o .$name.upload.php; mv .$name.upload.php $name; get $name -o diagnostico/verified.php"
 cmp diagnostico/probe.php diagnostico/verified.php
 [[ "$(http_code "$origin/$name")" == 404 ]]
-curl -fsS --connect-timeout 10 --max-time 45 -X POST -H "X-JJP-Release-Proof: $proof" "$origin/$name" -o diagnostico/result.json
+# Send the same form-encoded POST as the previously successful Marketing
+# installer. No redirects or unauthenticated responses may count as evidence.
+status="$(curl -sS --connect-timeout 10 --max-time 45 -X POST \
+  -H "X-JJP-Release-Proof: $proof" -H 'Cache-Control: no-store' \
+  --data-urlencode "proof=$proof" "$origin/$name" -o diagnostico/result.json \
+  -w '%{http_code}')"
+printf 'Respuesta diagnóstico: HTTP %s, %s bytes\n' "$status" "$(wc -c < diagnostico/result.json)"
+[[ "$status" == 200 ]] || { echo "::error::Diagnóstico no entregó HTTP 200; no se aceptan redirecciones."; exit 1; }
 JJP_RELEASE_PROOF="$proof" python3 - "$tag" <<'PY'
 import json,hmac,hashlib,os,sys
 from pathlib import Path
-r=json.loads(Path("diagnostico/result.json").read_text())
+try:
+    r=json.loads(Path("diagnostico/result.json").read_text())
+except (ValueError,UnicodeError):
+    raise SystemExit("::error::Respuesta del diagnóstico no es JSON. No se publica su contenido.")
 p=r["payload"]
 signature=hmac.new(os.environ["JJP_RELEASE_PROOF"].encode(),p.encode(),hashlib.sha256).hexdigest()
 assert hmac.compare_digest(signature,r["firma"])
 d=json.loads(p)
-assert d["schema"]=="JJP_DIAGNOSTICO_CICLO_EXCEL_V1" and d["tag"]==sys.argv[1] and d["ok"] is True
+assert d["schema"]=="JJP_DIAGNOSTICO_CICLO_EXCEL_V1" and d["tag"]==sys.argv[1]
+if d.get("ok") is not True:
+    code=d.get("error")
+    stage=d.get("etapa")
+    safe_codes={"MEMORIA_PHP","EJECUCION_PHP_NO_CERTIFICADA","DIAGNOSTICO_NO_CERTIFICADO"}
+    safe_stages={"INICIO","INGRESOS","EGRESOS","MARKETING","VENTAS_Y_CRON"}
+    raise SystemExit("::error::Diagnóstico firmado falló: "+(code if code in safe_codes else "NO_CERTIFICADO")+" · etapa "+(stage if stage in safe_stages else "DESCONOCIDA"))
 print(json.dumps(d,ensure_ascii=False,indent=2))
 with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
     f.write("### Diagnóstico de ciclo Excel (solo lectura)\n\n```json\n"+json.dumps(d,ensure_ascii=False,indent=2)+"\n```\n")

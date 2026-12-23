@@ -131,6 +131,7 @@ jobs:
       - name: Validar diagnóstico
         run: |
           php -l ops/ciclo-excel-produccion/diagnostico.template.php
+          python3 ops/ciclo-excel-produccion/test-diagnostico.py
           bash -n ops/ciclo-excel-produccion/diagnosticar.sh
       - name: Instalar FTPS
         run: sudo apt-get update -qq && sudo apt-get install -y lftp
