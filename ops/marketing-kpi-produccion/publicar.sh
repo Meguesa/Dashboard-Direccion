@@ -28,7 +28,7 @@ php -l release/installer.php
 php -l release/dashboard_excel_cron.php
 php -l release/index.php
 php -l release/marketing-kpi-produccion-v1.php
-node --check release/marketing-kpi-produccion-v1.js
+node --check release/marketing-kpi-produccion-v2.js
 # A fresh protected backup, verified before staging any replacement.
 printf 'Require all denied\n' > antes/backup.htaccess
 printf 'protected\n' > antes/probe.txt
@@ -38,7 +38,7 @@ cmp antes/backup.htaccess verificado/backup.htaccess
 ftp "guardar entrada anterior" "put antes/index.php -o $backup/index.php; get $backup/index.php -o verificado/index.backup.php"
 cmp antes/index.php verificado/index.backup.php
 # Versioned assets are immutable; repeated dispatch is safe if bytes agree.
-for file in marketing-kpi-produccion-v1.js marketing-kpi-produccion-v1.php; do
+for file in marketing-kpi-produccion-v2.js marketing-kpi-produccion-v1.php; do
  if grep -Fxq "$file" antes/lista.txt || grep -Fxq "./$file" antes/lista.txt; then
    ftp "verificar recurso existente $file" "get $file -o verificado/$file"
  else
@@ -47,8 +47,8 @@ for file in marketing-kpi-produccion-v1.js marketing-kpi-produccion-v1.php; do
  cmp "release/$file" "verificado/$file"
 done
 case "$(http_code "$origin/marketing-kpi-produccion-v1.php")" in 302|303|401|403) ;; *) echo "::error::API KPI no protegida o no disponible";exit 1;; esac
-curl -fsS --connect-timeout 10 --max-time 35 "$origin/marketing-kpi-produccion-v1.js?revision=$tag" -o verificado/kpi.http.js
-cmp release/marketing-kpi-produccion-v1.js verificado/kpi.http.js
+curl -fsS --connect-timeout 10 --max-time 35 "$origin/marketing-kpi-produccion-v2.js?revision=$tag" -o verificado/kpi.http.js
+cmp release/marketing-kpi-produccion-v2.js verificado/kpi.http.js
 # One-time installer (fixed package, expiring proof, no arbitrary commands).
 # It refuses mismatched private motor/cron/ACL hashes and keeps the original
 # cron backup outside the web root. It is removed even if install fails.
@@ -64,7 +64,7 @@ installer_uploaded=1
 ftp "publicar instalador temporal" "put release/installer.php -o .$installer.upload.php; mv .$installer.upload.php $installer; get $installer -o verificado/installer.php"
 cmp release/installer.php verificado/installer.php
 [[ "$(http_code "$origin/$installer")" == 404 ]]
-curl -fsS --connect-timeout 15 --max-time 115 -X POST -H "X-JJP-Release-Proof: $proof" -H 'Cache-Control: no-store' --data-urlencode "proof=$proof" "$origin/$installer" -o verificado/install.json
+curl -fsS --connect-timeout 15 --max-time 205 -X POST -H "X-JJP-Release-Proof: $proof" -H 'Cache-Control: no-store' --data-urlencode "proof=$proof" "$origin/$installer" -o verificado/install.json
 JJP_RELEASE_PROOF="$proof" python3 - "$tag" <<'PY'
 import hashlib,hmac,json,os,sys
 from pathlib import Path
@@ -76,6 +76,16 @@ result=json.loads(payload)
 if result.get("schema")!="JJP_MARKETING_CRON_INSTALL_V1" or result.get("tag")!=sys.argv[1]:raise SystemExit("Constancia inválida")
 if result.get("ok") is not True:raise SystemExit("Instalación detenida: "+str(result.get("error","NO_CERTIFICADA")))
 print("Cron privado actualizado; acceso Graph al libro actual acreditado.")
+refresh=result.get("refresh")
+if refresh in ("VALIDADO","SIN_CAMBIOS"):
+    print("Lectura real Marketing vigente:",refresh,"; caché verificada:",result.get("verificadoUTC"))
+    Path("verificado/refresh-ok").write_text("OK")
+else:
+    code=result.get("codigo","LECTURA_NO_CERTIFICADA")
+    if not isinstance(code,str) or len(code)>80 or not all(c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789" for c in code):code="LECTURA_NO_CERTIFICADA"
+    print("::warning::Lectura inmediata no certificada: "+code)
+    Path("verificado/refresh-error").write_text(code)
+print("Diagnóstico último cron:",result.get("cronObservado","NO_CONFIRMADO"))
 PY
 unset proof
 ftp "retirar instalador temporal" "rm $installer"
@@ -102,4 +112,8 @@ case "$(http_code "$origin/")" in 200|302|303|401|403) ;; *)
  echo "::error::El cron privado puede estar instalado. Respaldo: $backup/index.php."
  exit 1;;
 esac
-printf '### Marketing: publicación comprobada\n\n- API agregada protegida y JS verificado.\n- Cron privado existente ampliado; no se creó otro cron.\n- Acceso Graph al catálogo vigente comprobado.\n- Próxima lectura: siguiente ejecución del cron cada 15 minutos; confirmar corte en Dashboard.\n- Respaldo del router: %s/index.php.\n- Respaldo del cron: dashboard_excel_cron.php.pre-marketing-v1.bak (privado).\n' "$backup" >> "$GITHUB_STEP_SUMMARY"
+if [[ ! -f verificado/refresh-ok ]];then
+ echo "::error::Cambio visual publicado; la lectura inmediata de Marketing no quedó certificada: $(cat verificado/refresh-error). No volver a publicar sin revisar."
+ exit 1
+fi
+printf '### Marketing: publicación comprobada\n\n- API agregada protegida y JS verificado.\n- Cron privado existente ampliado; no se creó otro cron.\n- Acceso Graph al catálogo vigente y lectura real del Excel/caché comprobados.\n- Primera lectura comprobada; confirmar segundo corte después del siguiente cron.\n- Respaldo del router: %s/index.php.\n- Respaldo del cron: dashboard_excel_cron.php.pre-marketing-v1.bak (privado).\n' "$backup" >> "$GITHUB_STEP_SUMMARY"

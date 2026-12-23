@@ -12,7 +12,7 @@ if(($_SERVER['REQUEST_METHOD']??'')!=='POST'||!is_string($proof)
     ||!hash_equals('__PROOF_HASH__',hash('sha256',$proof))) {
     http_response_code(404);exit('{"ok":false}');
 }
-ini_set('display_errors','0');umask(0077);set_time_limit(100);
+ini_set('display_errors','0');umask(0077);set_time_limit(190);
 function mktInstallVerify(string $path,string $hash): void {
     if(is_link($path)||!is_file($path)||!hash_equals($hash,(string)hash_file('sha256',$path)))
         throw new RuntimeException('VERSION_NO_COINCIDE');
@@ -60,7 +60,8 @@ try{
         require_once $dir.'/ejecucion.php';
         $config=require $dir.'/fuentes.php';
         $cut=(new DateTimeImmutable('now',new DateTimeZone('America/Monterrey')))->format('Y-m');
-        $items=xuDiscover('marketing',$config['marketing'],hsToken(),$cut);
+        $token=hsToken();
+        $items=xuDiscover('marketing',$config['marketing'],$token,$cut);
         if(!isset($items['marketing-'.substr($cut,0,4)]))throw new RuntimeException('MARKETING_ANIO_VIGENTE_NO_LOCALIZADO');
         if(!is_file($run))mktInstallWrite($run,$runner);
         mktInstallVerify($cron,$active);
@@ -68,6 +69,70 @@ try{
         mktInstallVerify($cron,hash('sha256',$new));
         $result['ok']=true;
         $result['cron']='INSTALADO';
+        // Confirm a real refresh immediately, not just permission to read metadata.
+        // Diagnostic only: never return financial figures, log lines, or credentials.
+        $result['cronObservado']='NO_CONFIRMADO';
+        $log=$private.'/cron_excel.log';
+        if(is_file($log)&&!is_link($log)&&is_readable($log)){
+            $handle=fopen($log,'rb');
+            if($handle){
+                $size=filesize($log);if(is_int($size)&&$size>65536)fseek($handle,-65536,SEEK_END);
+                $tail=stream_get_contents($handle,65536);fclose($handle);
+                if(is_string($tail)){
+                    if(str_contains($tail,'Marketing: no se pudo iniciar lectura privada.'))$result['cronObservado']='CLI_NO_INICIADO';
+                    elseif(str_contains($tail,'"marketing":"VALIDADO"'))$result['cronObservado']='LECTURA_CLI_VALIDADA';
+                    elseif(str_contains($tail,'"marketing":"INCIDENCIA"'))$result['cronObservado']='INCIDENCIA_CLI';
+                    elseif(str_contains($tail,'"marketing":"CATALOGO_O_PERMISO_NO_CERTIFICADO"'))$result['cronObservado']='CATALOGO_CLI_NO_CERTIFICADO';
+                    elseif(str_contains($tail,'"marketing":"OCUPADO"'))$result['cronObservado']='CLI_OCUPADO';
+                }
+            }
+        }
+        $syncLock=fopen(HS_DIR.'/unificado.lock','c');
+        $locked=false;
+        if($syncLock){
+            $until=microtime(true)+25;
+            do {
+                $locked=flock($syncLock,LOCK_EX|LOCK_NB);
+                if(!$locked)usleep(250000);
+            } while(!$locked&&microtime(true)<$until);
+        }
+        if(!$locked){
+            if($syncLock)fclose($syncLock);
+            $result['refresh']='NO_CERTIFICADO';$result['codigo']='MARKETING_OCUPADO';
+        } else {
+            try {
+                $key='marketing-'.substr($cut,0,4);
+                $started=time();
+                $state=hsRead('unificado_estado.json',['fuentes'=>[],'catalogos'=>[]]);
+                $state['build']=XU_BUILD;
+                $state['catalogos']['marketing']=['estado'=>'VALIDADO','fuentes'=>array_keys($items),'verificadoUTC'=>hsNow()];
+                $r=xuProcessSource($items[$key],$token);
+                $r['ultimoIntentoUTC']=hsNow();$state['fuentes'][$key]=$r;
+                if(in_array($r['estado']??null,['VALIDADO','SIN_CAMBIOS'],true)){
+                    $state['pendientes']=array_values(array_filter($state['pendientes']??[],static fn($k)=>$k!==$key));
+                    $state['marketingFinUTC']=hsNow();
+                }
+                hsWrite('unificado_estado.json',$state);
+                $cache=hsRead('xu_'.$key.'.json');
+                $verified=is_string($cache['verificadoUTC']??null)?strtotime($cache['verificadoUTC']):false;
+                $monthValid=false;
+                foreach($cache['data']['marketing']??[] as $row){
+                    if(($row['mes']??null)===$cut && array_key_exists('ventaTotalDigital',$row)){
+                        $v=$row['ventaTotalDigital'];
+                        $monthValid=$v===null||((is_int($v)||is_float($v))&&is_finite((float)$v));
+                    }
+                }
+                if(in_array($r['estado']??null,['VALIDADO','SIN_CAMBIOS'],true)&&$verified!==false&&$verified>=$started&&($cache['schema']??null)===XU_BUILD.'-marketing'&&$monthValid){
+                    $result['refresh']=$r['estado'];$result['verificadoUTC']=gmdate('c',$verified);
+                } else {
+                    $result['refresh']='NO_CERTIFICADO';
+                    $code=$r['codigo']??'CACHE_NO_CERTIFICADA';
+                    $result['codigo']=is_string($code)&&preg_match('/^[A-Z0-9_]{3,80}$/D',$code)?$code:'LECTURA_NO_CERTIFICADA';
+                }
+            }catch(Throwable $e){
+                $result['refresh']='NO_CERTIFICADO';$result['codigo']='LECTURA_NO_CERTIFICADA';
+            }finally{flock($syncLock,LOCK_UN);fclose($syncLock);}
+        }
     } finally {flock($lock,LOCK_UN);fclose($lock);}
 } catch(Throwable $e) {
     $safe=['VERSION_NO_COINCIDE','DIRECTORIO_PRIVADO_NO_VALIDADO','CRON_VERSION_DISTINTA','CRON_NO_VALIDADO','RESPALDO_NO_DISPONIBLE','INSTALACION_OCUPADA','MARKETING_ANIO_VIGENTE_NO_LOCALIZADO','ESCRITURA_NO_CERTIFICADA','TEMPORAL_NO_DISPONIBLE'];

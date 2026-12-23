@@ -5,9 +5,9 @@ const src=fs.readFileSync(__dirname+"/marketing-kpi.js","utf8");
 async function test(role,allowed){
   const classes=new Set(["card","kpi-card","dashboard-role-hidden"]);
   const attrs=new Map([["data-page","marketing"],["role","button"],["tabindex","0"]]);
-  const handlers={};let note,callback,requests=[],months=["2026-12"];
+  const handlers={};let callback,requests=[],months=["2026-12"];
   const card={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)},removeAttribute:x=>attrs.delete(x),
-    append:n=>note=n,addEventListener:(name,fn)=>handlers[name]=fn};
+    append(){throw new Error("El KPI no debe agregar texto visible");},addEventListener:(name,fn)=>handlers[name]=fn};
   const value={id:"kpiMarketingVentas",textContent:"$0",closest:()=>card};
   const document={readyState:"complete",hidden:false,getElementById:id=>value.id===id?value:null,
     createElement:()=>({style:{},setAttribute(){}}),addEventListener(){}};
@@ -25,7 +25,7 @@ async function test(role,allowed){
   assert(!classes.has("dashboard-role-hidden"));
   assert.equal(attrs.has("data-page"),allowed);
   assert.equal(attrs.has("tabindex"),allowed);
-  assert.match(note.textContent,/Excel/);
+  assert.match(card.title,/Excel/);
   let prevented=false;
   handlers.click({preventDefault(){prevented=true},stopImmediatePropagation(){}});
   assert.equal(prevented,!allowed);

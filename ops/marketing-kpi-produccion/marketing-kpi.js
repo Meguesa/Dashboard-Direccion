@@ -1,9 +1,9 @@
 /* KPI only: server role validation and cache; never retrieve the breakdown here. */
 (() => {
   "use strict";
-  if (window.__jjpMarketingKpiV1) return;
-  window.__jjpMarketingKpiV1 = true;
-  let card, value, note, lastKey="", lastAt=0, sequence=0, pending=false, snapshot=null;
+  if (window.__jjpMarketingKpiV2) return;
+  window.__jjpMarketingKpiV2 = true;
+  let card, value, lastKey="", lastAt=0, sequence=0, pending=false, snapshot=null;
   const money = new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"});
   const date = new Intl.DateTimeFormat("es-MX",{dateStyle:"short",timeStyle:"short",timeZone:"America/Monterrey"});
   const month = m => typeof m==="string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
@@ -18,7 +18,7 @@
   function show(data, unavailable=false) {
     value.textContent=Number.isFinite(data?.ventaTotalDigital)?money.format(data.ventaTotalDigital):"No disponible";
     const stamp=Date.parse(data?.verificadoUTC||"");
-    note.textContent=Number.isFinite(stamp)
+    card.title=Number.isFinite(stamp)
       ? "Excel · "+date.format(stamp)+(data.antigua||unavailable?" · actualización pendiente":"")
       : unavailable?"No se pudo consultar Marketing":"Excel · sin corte validado";
   }
@@ -26,7 +26,7 @@
     const role=window.dashboardAccess?.role;
     const server=window.JJP_DASHBOARD_SERVER_PROFILE;
     if (!role||role!==server?.role) {
-      if(card) { card.classList.add("dashboard-role-hidden"); value.textContent="No disponible"; note.textContent=""; }
+      if(card) { card.classList.add("dashboard-role-hidden"); value.textContent="No disponible"; card.removeAttribute("title"); }
       snapshot=null;lastKey="";lastAt=0;sequence++;pending=false;return;
     }
     if (!card) {
@@ -36,10 +36,6 @@
       // The existing renderers cannot overwrite the independent, authorized KPI.
       value.id="kpiMarketingVentasGeneral";
       value.textContent="Consultando…";
-      note=document.createElement("small");
-      note.setAttribute("role","status");
-      note.style.cssText="display:block;font-size:11px;margin-top:5px;line-height:1.3";
-      card.append(note);
       card.addEventListener("click",event=>{
         if(window.dashboardAccess?.permissions?.marketing!==true){event.preventDefault();event.stopImmediatePropagation();}
       },true);
@@ -54,7 +50,7 @@
     card.classList.remove("dashboard-role-hidden");
     const p=period();if(!p)return;
     const changed=p.key!==lastKey;
-    if(changed){lastKey=p.key;snapshot=null;value.textContent="Consultando…";note.textContent="Excel de Marketing";pending=false;}
+    if(changed){lastKey=p.key;snapshot=null;value.textContent="Consultando…";card.title="Excel de Marketing";pending=false;}
     if(pending||(!changed&&!force&&Date.now()-lastAt<60000))return;
     pending=true;lastAt=Date.now();const request=++sequence;
     try {

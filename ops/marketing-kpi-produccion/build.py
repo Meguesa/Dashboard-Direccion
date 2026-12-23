@@ -11,20 +11,28 @@ HASHES = {
     "SOURCES_SHA": "7374b346124b46f583da598db5b5be369a2628282f95875d18fbfcf3d80ba6b7",
     "AUTH_SHA": "35db789c029d2ad7c846d4f7bb06ad9e4e8c3cac19f271e2464261b0b6e16b4d",
 }
-MARKER = "JJP_MARKETING_KPI_V1"
-ASSET = "marketing-kpi-produccion-v1.js"
+OLD_MARKER = "JJP_MARKETING_KPI_V1"
+OLD_ASSET = "marketing-kpi-produccion-v1.js"
+MARKER = "JJP_MARKETING_KPI_V2"
+ASSET = "marketing-kpi-produccion-v2.js"
 TAG_HTML = '<script src="/dashboard/'+ASSET+'" defer></script>'
 INSERT = """
-/* JJP_MARKETING_KPI_V1: append only to rendered dashboard HTML. */
+/* JJP_MARKETING_KPI_V2: append only to rendered dashboard HTML. */
 ob_start(static function(string $html): string {
     if (strpos($html, 'kpiMarketingVentas') === false) return $html;
     $position = strripos($html, '</body>');
-    if ($position === false || strpos($html, 'marketing-kpi-produccion-v1.js') !== false) return $html;
+    if ($position === false || strpos($html, 'marketing-kpi-produccion-v2.js') !== false) return $html;
     return substr($html,0,$position).'\n__TAG_HTML__\n'.substr($html,$position);
 });
 """.replace("__TAG_HTML__", TAG_HTML)
 
+OLD_INSERT=INSERT.replace(MARKER,OLD_MARKER).replace(ASSET,OLD_ASSET)
+
 def router(source: str) -> str:
+    if OLD_MARKER in source:
+        if source.count(OLD_MARKER)!=1 or source.count(OLD_INSERT.strip())!=1 or MARKER in source:
+            raise ValueError("Marcador anterior no reconocido")
+        return source.replace(OLD_INSERT.strip(),INSERT.strip(),1)
     if MARKER in source:
         if source.count(MARKER)!=1 or INSERT.strip() not in source:
             raise ValueError("Marcador preexistente no reconocido")
@@ -71,6 +79,9 @@ if __name__=="__main__":
         patched=router(source)
         assert patched.index("strict_types=1")<patched.index(MARKER)<patched.index("require 'dashboard.php'")
         assert router(patched)==patched
+        prior=patched.replace(INSERT.strip(),OLD_INSERT.strip())
+        assert router(prior)==patched
+        assert OLD_ASSET not in router(prior)
         assert source==patched.replace(INSERT,"")
         print("Router: insertion after strict_types, idempotence and preservation OK")
     else:

@@ -11,3 +11,6 @@ Publicación manual en main mediante el workflow existente **Consolidar Dashboar
 ## Verificación
 
 Esperar el siguiente ciclo del cron, abrir Dashboard y comprobar el KPI del mes seleccionado, corte y detalle con roles autorizados/no autorizados. Si hay una incidencia de lectura, se verá el último corte validado como pendiente; revisar diagnóstico del cron, sin editar en cPanel. La verificación de versión en el workflow no equivale a certificar que el siguiente ciclo cron ya se ejecutó.
+
+## Revisión V2
+La tarjeta no incluye ninguna leyenda visible debajo del valor. El estado y fecha sólo se ofrecen en el tooltip. El workflow ejecuta además una lectura inmediata del ejercicio vigente mediante el mismo motor y lock; valida el cache generado antes de declarar éxito. Los resultados en GitHub contienen únicamente estado y fecha, no importes. Si la lectura falla, conserva el último cache y publica el cambio visual, pero el workflow informa error explícito.
